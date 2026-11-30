@@ -27,6 +27,7 @@ export const SETTING_DEFAULTS = {
   accountsMode: "auto", // sección de cuentas: auto (solo si hay cuentas publicadas) | on | off
   maintenanceMode: "false", // "true": la tienda se ve, pero no acepta compras nuevas ni pagos de pedidos pendientes
   maintenanceMessage: "", // texto para los clientes durante el mantenimiento (vacío: uno genérico)
+  maintenanceUntil: "", // «2026-12-02»: ese día (12:00 a. m., hora de Colombia) la tienda vuelve a vender sola; lo pone el flujo «Modo mantenimiento»
   googleTagId: "", // etiqueta de Google para medir campañas: AW-… (Google Ads) y/o G-… (Analytics), separados por coma
   googleAdsPurchase: "", // conversión de compra de Google Ads: AW-…/etiqueta
   metaPixelId: "", // Meta Pixel (Facebook e Instagram Ads): el número del píxel
@@ -66,7 +67,7 @@ export const SETTING_DEFAULTS = {
 } as const;
 
 /** Claves que no se editan en Ajustes (tienen su propia pantalla). */
-export const MANAGED_SETTING_KEYS = new Set<string>(["topupCoverUrl", "topupRegions", "topupRegionsOff", "usdtCop", "topupMargin", "minMarginPct", "minMarginSmallPct", "supplierSyncedAt", "emailAutomationsAt", "fxRates", "fxHistoryAt", "rankingMode", "rankingMinCop", "rankingPrizes", "cashFeePct", "cashFeeFixed", "capitalCop", "capitalSince"]);
+export const MANAGED_SETTING_KEYS = new Set<string>(["topupCoverUrl", "topupRegions", "topupRegionsOff", "usdtCop", "topupMargin", "minMarginPct", "minMarginSmallPct", "supplierSyncedAt", "emailAutomationsAt", "fxRates", "fxHistoryAt", "rankingMode", "rankingMinCop", "rankingPrizes", "cashFeePct", "cashFeeFixed", "capitalCop", "capitalSince", "maintenanceUntil"]);
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 export type StoreSettings = Record<SettingKey, string>;

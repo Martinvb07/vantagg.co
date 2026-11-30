@@ -11,7 +11,7 @@ vi.mock("@/server/settings", () => ({
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async (a: unknown) => void state.audits.push(a)) }));
 
-import { endChristmasIfOver } from "@/server/maintenance";
+import { endChristmasIfOver, endMaintenanceIfOver } from "@/server/maintenance";
 
 describe("fin de la Navidad", () => {
   it("en diciembre no toca nada", async () => {
@@ -25,5 +25,31 @@ describe("fin de la Navidad", () => {
     expect(state.audits).toEqual([expect.objectContaining({ action: "settings.season_ended" })]);
     expect(await endChristmasIfOver(new Date("2027-01-02T12:00:00Z"))).toBe(false); // ya estaba en «Normal»
     expect(state.audits).toHaveLength(1);
+  });
+});
+
+describe("fin del mantenimiento con fecha", () => {
+  it("antes del día no toca nada; ese día vuelve a vender sola una sola vez y lo anota", async () => {
+    Object.assign(state.settings, { maintenanceMode: "true", maintenanceMessage: "", maintenanceUntil: "2026-12-02" });
+    state.audits.length = 0;
+    expect(await endMaintenanceIfOver(new Date("2026-12-02T04:59:00Z"))).toBe(false);
+    expect(state.settings).toMatchObject({ maintenanceMode: "true", maintenanceUntil: "2026-12-02" });
+    expect(await endMaintenanceIfOver(new Date("2026-12-02T05:01:00Z"))).toBe(true);
+    expect(state.settings).toMatchObject({ maintenanceMode: "false", maintenanceUntil: "" });
+    expect(state.audits).toEqual([expect.objectContaining({ action: "settings.maintenance_ended" })]);
+    expect(await endMaintenanceIfOver(new Date("2026-12-03T12:00:00Z"))).toBe(false);
+    expect(state.audits).toHaveLength(1);
+  });
+
+  it("sin fecha no lo apaga nunca; si lo apagaron a mano antes, solo borra la fecha", async () => {
+    Object.assign(state.settings, { maintenanceMode: "true", maintenanceUntil: "" });
+    expect(await endMaintenanceIfOver(new Date("2027-06-01T12:00:00Z"))).toBe(false);
+    expect(state.settings.maintenanceMode).toBe("true");
+    Object.assign(state.settings, { maintenanceMode: "true", maintenanceUntil: "fecha-mala" });
+    expect(await endMaintenanceIfOver(new Date("2027-06-01T12:00:00Z"))).toBe(false);
+    expect(state.settings).toMatchObject({ maintenanceMode: "true", maintenanceUntil: "" });
+    Object.assign(state.settings, { maintenanceMode: "false", maintenanceUntil: "2026-12-02" });
+    expect(await endMaintenanceIfOver(new Date("2026-11-30T17:00:00Z"))).toBe(false);
+    expect(state.settings).toMatchObject({ maintenanceMode: "false", maintenanceUntil: "" });
   });
 });

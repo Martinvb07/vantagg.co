@@ -9,6 +9,7 @@ import { backfillDeliveryCosts } from "./supplier-costs";
 import { getSettings, saveSettings } from "./settings";
 import { notifyRankingClosed } from "./ranking";
 import { christmasOver } from "@/domain/season";
+import { maintenanceEnd } from "@/domain/maintenance";
 import { audit } from "@/lib/audit";
 
 /**
@@ -51,6 +52,24 @@ export async function endChristmasIfOver(now = new Date()): Promise<boolean> {
   return true;
 }
 
+/**
+ * Mantenimiento con fecha de fin: ese día la tienda vuelve a vender sola (el aviso ya no sale desde esa hora; aquí se
+ * apaga el ajuste y queda en la auditoría). Si lo apagaron a mano antes, solo se borra la fecha.
+ */
+export async function endMaintenanceIfOver(now = new Date()): Promise<boolean> {
+  const s = await getSettings();
+  if (!s.maintenanceUntil) return false;
+  const end = maintenanceEnd(s.maintenanceUntil);
+  if (s.maintenanceMode !== "true" || !end) {
+    await saveSettings({ maintenanceUntil: "" });
+    return false;
+  }
+  if (now < end) return false;
+  await saveSettings({ maintenanceMode: "false", maintenanceUntil: "" });
+  await audit({ actorId: null, action: "settings.maintenance_ended", entity: "Setting", data: { maintenanceUntil: s.maintenanceUntil } });
+  return true;
+}
+
 async function run() {
   const supplier = !!activeTopUpProvider()?.wholesale;
   // Primero se confirman los pagos que la pasarela ya aprobó; luego se vencen los que siguen sin pagar.
@@ -84,5 +103,7 @@ async function run() {
   const rankingClosed = await notifyRankingClosed().catch(() => false);
   // Navidad: el 1 de enero la tienda vuelve sola al diseño normal (Ajustes → Temporada queda en «Normal»).
   const seasonEnded = await endChristmasIfOver().catch(() => false);
-  return { ok: true as const, seasonEnded, fxHistory, realCosts, rankingClosed, expired, paymentsConfirmed, latePayments, remindersSent, deliveriesUpdated: deliveries, deliveriesRetried: retried, catalogSynced, emails: emails && { recovery: emails.recovery, firstPurchase: emails.firstPurchase, winback: emails.winback }, cancelledPurged: purged };
+  // Mantenimiento con fecha: el día indicado la tienda vuelve a vender sola.
+  const maintenanceEnded = await endMaintenanceIfOver().catch(() => false);
+  return { ok: true as const, seasonEnded, maintenanceEnded, fxHistory, realCosts, rankingClosed, expired, paymentsConfirmed, latePayments, remindersSent, deliveriesUpdated: deliveries, deliveriesRetried: retried, catalogSynced, emails: emails && { recovery: emails.recovery, firstPurchase: emails.firstPurchase, winback: emails.winback }, cancelledPurged: purged };
 }

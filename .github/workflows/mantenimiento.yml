@@ -3,6 +3,8 @@ name: Modo mantenimiento
 # Manual. Activa o desactiva el modo mantenimiento de la tienda (lo mismo que Panel → Ajustes → Modo mantenimiento):
 # la tienda se sigue viendo, pero no acepta compras nuevas ni pagos de pedidos pendientes; lo ya pagado se entrega.
 # Solo cambia ese ajuste: no toca pedidos, pagos, precios ni credenciales. Efecto inmediato, sin reiniciar.
+# Con «hasta» (AAAA-MM-DD), ese día a las 12:00 a. m. (hora de Colombia) la tienda vuelve a vender sola; sin mensaje
+# propio, el aviso a los clientes dice hasta qué día.
 on:
   workflow_dispatch:
     inputs:
@@ -12,7 +14,12 @@ on:
         options: [activar, desactivar]
         default: activar
       mensaje:
-        description: "Mensaje para los clientes (opcional; vacío = se conserva el actual o uno genérico)"
+        description: "Mensaje para los clientes (opcional; vacío = se conserva el actual o uno genérico; con «hasta», uno con la fecha)"
+        type: string
+        required: false
+        default: ""
+      hasta:
+        description: "Se quita sola ese día, AAAA-MM-DD, a las 12:00 a. m. hora de Colombia (opcional; vacío = hasta desactivarlo)"
         type: string
         required: false
         default: ""
@@ -46,12 +53,19 @@ jobs:
           VPS_PATH: ${{ secrets.VPS_PATH }}
           ACCION: ${{ inputs.accion }}
           MENSAJE: ${{ inputs.mensaje }}
+          HASTA: ${{ inputs.hasta }}
         run: |
           set -euo pipefail
+          HASTA=$(printf '%s' "$HASTA" | tr -d '[:space:]')
+          if [ -n "$HASTA" ]; then
+            [ "$ACCION" = "activar" ] || { echo "✖ «hasta» solo sirve para activar."; exit 1; }
+            printf '%s' "$HASTA" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' && date -u -d "$HASTA" >/dev/null 2>&1 || { echo "✖ «hasta» debe ser una fecha AAAA-MM-DD."; exit 1; }
+            [ "$(date -u -d "$HASTA 05:00" +%s)" -gt "$(date -u +%s)" ] || { echo "✖ «hasta» ya pasó."; exit 1; }
+          fi
           # El mensaje viaja en base64 para que ninguna comilla o símbolo rompa el comando remoto.
           MENSAJE_B64=$(printf '%s' "$MENSAJE" | head -c 240 | base64 -w0)
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST" \
-            "VPS_PATH='$VPS_PATH' ACCION='$ACCION' MENSAJE_B64='$MENSAJE_B64' bash -s" <<'ENDSSH'
+            "VPS_PATH='$VPS_PATH' ACCION='$ACCION' MENSAJE_B64='$MENSAJE_B64' HASTA='$HASTA' bash -s" <<'ENDSSH'
           set -euo pipefail
           export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
           cd "$VPS_PATH"
@@ -61,19 +75,25 @@ jobs:
           const db = new PrismaClient();
           const on = process.env.ACCION === "activar";
           const msg = Buffer.from(process.env.MENSAJE_B64 || "", "base64").toString("utf8").trim();
+          const hasta = on ? process.env.HASTA || "" : "";
           const put = (key, value) => db.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
           (async () => {
-            await put("maintenanceMode", on ? "true" : "false");
-            if (msg) await put("maintenanceMessage", msg);
-            const rows = await db.setting.findMany({ where: { key: { in: ["maintenanceMode", "maintenanceMessage"] } } });
+            // Todo junto: el mantenimiento periódico nunca ve la fecha sin el modo encendido (la borraría).
+            await db.$transaction([
+              put("maintenanceMode", on ? "true" : "false"),
+              put("maintenanceUntil", hasta),
+              ...(msg ? [put("maintenanceMessage", msg)] : hasta ? [put("maintenanceMessage", "")] : []),
+            ]);
+            const rows = await db.setting.findMany({ where: { key: { in: ["maintenanceMode", "maintenanceMessage", "maintenanceUntil"] } } });
             const v = Object.fromEntries(rows.map((r) => [r.key, r.value]));
             console.log(v.maintenanceMode === "true" ? "✔ Modo mantenimiento ACTIVADO: la tienda no acepta compras." : "✔ Modo mantenimiento DESACTIVADO: la tienda vende con normalidad.");
-            console.log(`  Mensaje: ${v.maintenanceMessage ? v.maintenanceMessage : "(genérico)"}`);
+            if (v.maintenanceMode === "true") console.log(v.maintenanceUntil ? `  Se quita solo: ${v.maintenanceUntil} a las 12:00 a. m. (hora de Colombia)` : "  Sin fecha de fin: sigue hasta desactivarlo.");
+            console.log(`  Mensaje: ${v.maintenanceMessage ? v.maintenanceMessage : v.maintenanceUntil ? "(con la fecha de fin)" : "(genérico)"}`);
           })()
             .catch((e) => { console.error("✖ No se pudo cambiar el ajuste:", e.message); process.exitCode = 1; })
             .finally(() => db.$disconnect());
           JS
-          ACCION="$ACCION" MENSAJE_B64="$MENSAJE_B64" NODE_PATH="$PWD/node_modules" node --env-file=.env /tmp/mantenimiento.cjs
+          ACCION="$ACCION" MENSAJE_B64="$MENSAJE_B64" HASTA="$HASTA" NODE_PATH="$PWD/node_modules" node --env-file=.env /tmp/mantenimiento.cjs
           rm -f /tmp/mantenimiento.cjs
           # Comprobación como cliente: la portada y la página de recargas deben mostrar (o dejar de mostrar) el aviso.
           # (Se descarga la página entera antes de buscar: un grep que corta la descarga daría un falso «sin aviso».)
@@ -82,7 +102,7 @@ jobs:
             pagina=$(curl -sS --max-time 20 http://127.0.0.1:3020$ruta -H 'Host: vantagg.co' -H 'X-Forwarded-Proto: https' || true)
             case "$pagina" in
               "") echo "  $ruta: no respondió." ;;
-              *data-maintenance*) echo "  $ruta: muestra el aviso de mantenimiento." ;;
+              *data-maintenance*) echo "  $ruta: muestra el aviso de mantenimiento: $(printf '%s' "$pagina" | grep -o 'data-maintenance[^>]*>.\{0,1500\}' | grep -o '<span>[^<]*</span>' | head -1 | sed 's/<[^>]*>//g')" ;;
               *) echo "  $ruta: sin aviso de mantenimiento." ;;
             esac
           done
