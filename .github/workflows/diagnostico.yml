@@ -100,6 +100,27 @@ jobs:
           done
           echo "== pm2"
           pm2 jlist 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const p of JSON.parse(s))console.log(" ",p.name,p.pm2_env.status,"reinicios:",p.pm2_env.restart_time)})' || true
+          echo "== pasarela de pagos (Bold): ¿la tienda ya usa las llaves del .env? (sin mostrar llaves)"
+          # Next.js lee el .env solo al arrancar: si se cambió después, la tienda sigue con las llaves viejas hasta reiniciarla.
+          env_mod=$(stat -c %Y .env)
+          inicio=$(pm2 jlist 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s).find((x)=>x.name==="vanta");console.log(p?Math.floor(p.pm2_env.pm_uptime/1000):0)})' || echo 0)
+          echo "  .env cambiado por última vez: $(TZ=America/Bogota date -d "@$env_mod" '+%d/%m %H:%M:%S') (hora Colombia)"
+          echo "  tienda encendida desde:       $(TZ=America/Bogota date -d "@$inicio" '+%d/%m %H:%M:%S')"
+          if [ "$inicio" -ge "$env_mod" ]; then echo "  ✔ la tienda arrancó después del último cambio del .env: usa las llaves actuales"; else echo "  ✖ el .env cambió DESPUÉS de encender la tienda: sigue con las llaves de antes hasta reiniciarla"; fi
+          for v in PAYMENT_PROVIDER BOLD_API_KEY BOLD_SECRET_KEY BOLD_TEST_MODE; do
+            n=$(grep -cE "^$v=" .env || true)
+            linea=$(grep -E "^$v=" .env | tail -n1 || true); valor=${linea#*=}; valor=${valor%\"}; valor=${valor#\"}
+            [ "$n" -gt 1 ] && extra=" ⚠ está $n veces en el .env" || extra=""
+            case "$v" in
+              PAYMENT_PROVIDER) echo "  $v: ${valor:-(falta)}$extra" ;;
+              BOLD_TEST_MODE) [ -n "$valor" ] && echo "  $v: definida (modo pruebas)$extra" || echo "  $v: vacía (cobros reales)$extra" ;;
+              *) [ -n "$valor" ] && echo "  $v: definida (largo ${#valor})$extra" || echo "  $v: (falta)" ;;
+            esac
+          done
+          NODE_PATH="$PWD/node_modules" node --env-file=.env -e '
+            fetch("https://integrations.api.bold.co/online/link/v1/payment_methods", { headers: { Authorization: `x-api-key ${process.env.BOLD_API_KEY || ""}` }, signal: AbortSignal.timeout(10000) })
+              .then(async (r) => { const j = await r.json().catch(() => ({})); const m = Object.keys(j.payload?.payment_methods || j.payment_methods || {}); console.log(`  Bold con la llave del .env: ${r.status === 200 ? "✔ responde" : `✖ respondió ${r.status}`}${m.length ? ` · medios: ${m.join(", ")}` : ""}`); })
+              .catch(() => console.log("  Bold con la llave del .env: ✖ sin respuesta"));' || true
           echo "== prueba local de la entrada"
           a=$(grep -E '^ADMIN_PATH=' .env | tail -n1 | cut -d= -f2- | tr -d '"')
           curl -s -o /dev/null -w "  /<ADMIN_PATH> -> %{http_code}\n" -H "Host: vantagg.co" -H "X-Forwarded-Proto: https" "http://127.0.0.1:3020/$a"
