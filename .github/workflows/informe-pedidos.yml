@@ -83,7 +83,18 @@ jobs:
             grep -h "$(date +%d/%b/%Y)" /var/log/nginx/access.log | awk '{split($7,a,"?"); p=a[1]; rsc=(a[2] ~ /_rsc=/) ? " (navegación)" : ""; if (p ~ /^\/(admin(\/(pedidos|clientes|cuentas|chats|ajustes|paquetes|integraciones|proveedor|soporte|reclamos|usuarios|codigos|banners|correos|seguridad|auditoria)(\/[A-Za-z0-9_-]+)?)?|api\/admin\/pulse)$/) { gsub(/\/[A-Za-z0-9_-]{8,}$/, "/:id", p); print p rsc, $9 } }' \
               | sort | uniq -c | sort -rn | head -n 15 | sed 's/^/   /'
           fi
-          [ -r /var/log/nginx/error.log ] && echo "   avisos de nginx hoy (tiempo agotado / sin respuesta de la tienda): $(grep -c "$(date +%Y/%m/%d).*\(timed out\|upstream prematurely\|connect() failed\)" /var/log/nginx/error.log)"
+          # El registro de errores de nginx es de TODO el servidor (otras apps también): se separa lo de la tienda (puerto 3020).
+          if [ -r /var/log/nginx/error.log ]; then
+            hoy=$(grep -h "$(date +%Y/%m/%d).*\(timed out\|upstream prematurely\|connect() failed\)" /var/log/nginx/error.log || true)
+            tienda=$(printf '%s\n' "$hoy" | grep -c "127\.0\.0\.1:3020" || true)
+            echo "   avisos de nginx hoy (tiempo agotado / sin respuesta): de la tienda ${tienda} · de otras apps del servidor $(( $(printf '%s\n' "$hoy" | grep -c . || true) - tienda ))"
+            printf '%s\n' "$hoy" | grep "127\.0\.0\.1:3020" | sed -E 's#^[0-9/]+ ([0-9]{2}):([0-9]{2}).*(timed out|upstream prematurely closed|Connection refused).*request: "[A-Z]+ ([^ ?]*).*#\1:\2 (hora del servidor) · \3 · \4#' \
+              | sed -E 's#/(gestion|equipo)-[A-Za-z0-9_-]+#/<panel>#; s#/[A-Za-z0-9_-]{20,}#/<…>#g; s#/pedido/[A-Z0-9-]+#/pedido/…#' | cut -c1-130 | sort | uniq -c | tail -n 10 | sed 's/^/     /'
+          fi
+          # Avisos de Bold que no recibieron 200 (hora y código; sin IPs): para cruzarlos con caídas o demoras de la tienda.
+          if [ -r /var/log/nginx/access.log ]; then
+            { cat /var/log/nginx/access.log.1 /var/log/nginx/access.log 2>/dev/null; } | grep "/api/webhooks/bold" | awk '$9 != 200 {print substr($4,2,17) " " substr($5,1,5) " · HTTP " $9}' | tail -n 8 | sed 's/^/   aviso de Bold sin 200: /'
+          fi
 
           cat > /tmp/revision-pedidos.cjs <<'JS'
           const { PrismaClient } = require("@prisma/client");
