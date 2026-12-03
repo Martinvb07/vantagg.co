@@ -325,6 +325,43 @@ describe.skipIf(!cfg.enabled)("Flujo de pago y entrega (base de pruebas)", () =>
     expect(fakes.topup.createTopUp).toHaveBeenCalledTimes(1);
   });
 
+  it("aviso de Bold: responde primero y la recarga sale después de responder (Bold no espera al proveedor)", async () => {
+    const { order } = await makeOrder();
+    const later: Array<() => Promise<void>> = [];
+    const r = await applyVerifiedPayment("bold", approved(order.number, `TX-${RUN}-after`), "WEBHOOK:bold", { deliverAfterResponse: (task) => (later.push(task), true) });
+    expect(r).toMatchObject({ handled: true });
+    // Al responder, el pago ya quedó registrado y la recarga aún no se pidió al proveedor.
+    expect(await statusOf(order.id)).toBe("PAID");
+    expect(fakes.topup.createTopUp).not.toHaveBeenCalled();
+    expect(later).toHaveLength(1);
+    await later[0]();
+    expect(await statusOf(order.id)).toBe("DELIVERED");
+    expect(fakes.topup.createTopUp).toHaveBeenCalledTimes(1);
+    // Si no se puede dejar para después (false), se entrega en el momento, como siempre.
+    const now = await makeOrder();
+    await applyVerifiedPayment("bold", approved(now.order.number, `TX-${RUN}-now`), "WEBHOOK:bold", { deliverAfterResponse: () => false });
+    expect(await statusOf(now.order.id)).toBe("DELIVERED");
+  });
+
+  it("recarga pagada cuya entrega no arrancó (reinicio en medio): el mantenimiento la envía una sola vez", async () => {
+    const { deliverPaidWithoutDelivery } = await import("@/server/orders");
+    const stuck = await makeOrder();
+    await db.order.update({ where: { id: stuck.order.id }, data: { status: "PAID", paidAt: new Date(Date.now() - 5 * 60_000) } });
+    const fresh = await makeOrder(); // pagada hace 1 min: su entrega puede estar en curso
+    await db.order.update({ where: { id: fresh.order.id }, data: { status: "PAID", paidAt: new Date(Date.now() - 60_000) } });
+    const pending = await makeOrder(); // sin pagar: nunca
+    expect(await deliverPaidWithoutDelivery()).toBe(1);
+    expect(await statusOf(stuck.order.id)).toBe("DELIVERED");
+    expect(await statusOf(fresh.order.id)).toBe("PAID");
+    expect(await statusOf(pending.order.id)).toBe("PENDING_PAYMENT");
+    expect(await eventsOf(stuck.order.id, "DELIVERY_RESUMED")).toBe(1);
+    // Otra corrida (o dos a la vez) no compra otra vez.
+    await Promise.all([deliverPaidWithoutDelivery(), deliverPaidWithoutDelivery()]);
+    expect(fakes.topup.createTopUp).toHaveBeenCalledTimes(1);
+    expect(await db.delivery.count({ where: { orderId: stuck.order.id } })).toBe(1);
+    await db.order.update({ where: { id: fresh.order.id }, data: { status: "CANCELLED" } }); // no la toma otra prueba
+  });
+
   it("caos: vigilante, mantenimiento, página del cliente y 2 avisos de Bold a la vez → una sola compra; sin pago → ninguna", async () => {
     const { watchdogTick } = await import("@/server/watchdog");
     const { pollPendingPayments, expireStaleOrders: expire } = await import("@/server/orders");

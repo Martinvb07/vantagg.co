@@ -58,15 +58,19 @@ const LINK_STATUS: Record<string, NormalizedPaymentStatus> = {
   CANCELLED: "DECLINED",
 };
 
+/** Tiempo máximo para que Bold cree un link de pago. */
+export const CREATE_LINK_TIMEOUT_MS = 25_000;
+
 /** En modo pruebas Bold firma los webhooks con llave vacía. */
 const signingKey = () => (env.bold.testMode ? "" : (env.bold.secretKey ?? ""));
 
-async function boldFetch<T>(path: string, init?: RequestInit): Promise<T> {
+/** Espera máxima por Bold: 10 s en consultas; crear el link de pago tiene más margen (ver createCheckout). */
+async function boldFetch<T>(path: string, init?: RequestInit, timeoutMs = 10_000): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     ...init,
     headers: { Authorization: `x-api-key ${env.bold.apiKey}`, "Content-Type": "application/json", ...(init?.headers ?? {}) },
     cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`Bold respondió HTTP ${res.status}${text ? `: ${text.slice(0, 200)}` : ""}`);
@@ -145,7 +149,9 @@ export const boldProvider: PaymentProvider = {
     const expiresNs = (BigInt(order.expiresAt.getTime()) * 1_000_000n).toString();
     const body = JSON.stringify(payload).replace('"__EXP__"', expiresNs);
 
-    const r = await boldFetch<{ payload?: { payment_link?: string; url?: string }; errors?: unknown[] }>("/online/link/v1", { method: "POST", body });
+    // Bold a veces tarda más de 10 s en crear el link: con 10 s el cliente veía «No pudimos conectar con la pasarela»
+    // y tenía que intentar de nuevo. Se le dan 25 s (el cliente ve «Procesando…» mientras tanto).
+    const r = await boldFetch<{ payload?: { payment_link?: string; url?: string }; errors?: unknown[] }>("/online/link/v1", { method: "POST", body }, CREATE_LINK_TIMEOUT_MS);
     const url = r.payload?.url ?? "";
     if (r.errors?.length || !r.payload?.payment_link || !url.startsWith("https://checkout.bold.co/")) {
       throw new Error(`Bold no creó el link de pago${r.errors?.length ? `: ${JSON.stringify(r.errors).slice(0, 200)}` : ""}`);

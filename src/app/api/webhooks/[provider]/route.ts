@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
@@ -60,7 +60,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ provide
 
   try {
     if (result.payment) {
-      await applyVerifiedPayment(provider.id, result.payment, `WEBHOOK:${provider.id}`);
+      await applyVerifiedPayment(provider.id, result.payment, `WEBHOOK:${provider.id}`, { deliverAfterResponse: afterResponse });
     }
     await db.webhookEvent.update({ where: { id: event.id }, data: { processedAt: new Date() } });
     return NextResponse.json({ ok: true });
@@ -70,6 +70,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ provide
     // Se elimina el registro para que el reintento de la pasarela vuelva a procesarlo.
     await db.webhookEvent.delete({ where: { id: event.id } }).catch(() => {});
     return NextResponse.json({ error: "processing_error" }, { status: 500 });
+  }
+}
+
+/**
+ * La recarga se envía DESPUÉS de responderle a la pasarela (after de Next.js): Bold espera la respuesta pocos
+ * segundos y el proveedor de recargas puede tardar más. Fuera de una solicitud de Next.js (pruebas) devuelve false y
+ * la entrega se hace en el momento.
+ */
+function afterResponse(task: () => Promise<void>): boolean {
+  try {
+    after(task);
+    return true;
+  } catch {
+    return false;
   }
 }
 

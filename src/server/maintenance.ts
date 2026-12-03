@@ -1,5 +1,5 @@
 import "server-only";
-import { expireStaleOrders, pollCancelledPayments, pollPendingDeliveries, pollPendingPayments, retryStuckDeliveries, retryWaitingTokenDeliveries, sendPaymentReminders } from "./orders";
+import { deliverPaidWithoutDelivery, expireStaleOrders, pollCancelledPayments, pollPendingDeliveries, pollPendingPayments, retryStuckDeliveries, retryWaitingTokenDeliveries, sendPaymentReminders } from "./orders";
 import { activeTopUpProvider } from "./integrations/topup";
 import { ensureFreshCatalog } from "./supplier";
 import { runEmailAutomations } from "./marketing";
@@ -74,6 +74,8 @@ async function run() {
   const supplier = !!activeTopUpProvider()?.wholesale;
   // Primero se confirman los pagos que la pasarela ya aprobó; luego se vencen los que siguen sin pagar.
   const paymentsConfirmed = await pollPendingPayments().catch(() => 0);
+  // Recargas pagadas cuya entrega no arrancó (reinicio o falla justo después del pago): se envían ahora.
+  const paidResumed = await deliverPaidWithoutDelivery().catch(() => 0);
   const [expired, remindersSent, deliveries, retried, catalogSynced] = await Promise.all([
     expireStaleOrders(),
     sendPaymentReminders().catch(() => 0),
@@ -105,5 +107,5 @@ async function run() {
   const seasonEnded = await endChristmasIfOver().catch(() => false);
   // Mantenimiento con fecha: el día indicado la tienda vuelve a vender sola.
   const maintenanceEnded = await endMaintenanceIfOver().catch(() => false);
-  return { ok: true as const, seasonEnded, maintenanceEnded, fxHistory, realCosts, rankingClosed, expired, paymentsConfirmed, latePayments, remindersSent, deliveriesUpdated: deliveries, deliveriesRetried: retried, catalogSynced, emails: emails && { recovery: emails.recovery, firstPurchase: emails.firstPurchase, winback: emails.winback }, cancelledPurged: purged };
+  return { ok: true as const, seasonEnded, maintenanceEnded, paidResumed, fxHistory, realCosts, rankingClosed, expired, paymentsConfirmed, latePayments, remindersSent, deliveriesUpdated: deliveries, deliveriesRetried: retried, catalogSynced, emails: emails && { recovery: emails.recovery, firstPurchase: emails.firstPurchase, winback: emails.winback }, cancelledPurged: purged };
 }

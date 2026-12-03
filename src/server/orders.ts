@@ -386,7 +386,13 @@ export async function resumeCheckout(orderId: string): Promise<CreateOrderResult
 // Confirmación de pagos (solo desde webhooks verificados o consulta a la pasarela)
 // ---------------------------------------------------------------------
 
-export async function applyVerifiedPayment(providerId: string, p: VerifiedPayment, actor: string) {
+/**
+ * opts.deliverAfterResponse: el webhook le pasa cómo enviar la recarga DESPUÉS de responderle a la pasarela (devuelve
+ * false si no se puede, y entonces se entrega aquí mismo). Así la pasarela recibe su respuesta en segundos aunque el
+ * proveedor de recargas tarde (si no, Bold corta el aviso, lo da por fallido y puede llegar a desactivar el webhook).
+ * Si la tienda se reinicia justo en medio, deliverPaidWithoutDelivery (mantenimiento) la envía.
+ */
+export async function applyVerifiedPayment(providerId: string, p: VerifiedPayment, actor: string, opts: { deliverAfterResponse?: (task: () => Promise<void>) => boolean } = {}) {
   const order = await db.order.findUnique({ where: { number: p.reference } });
   if (!order) return { handled: false, reason: "Orden no encontrada" };
   if (order.paymentProvider !== providerId) {
@@ -461,8 +467,38 @@ export async function applyVerifiedPayment(providerId: string, p: VerifiedPaymen
     void notifyStaffOrderAlert(order.id, "late", "Pago confirmado tarde", msg, "La recarga se entrega en este momento. Escríbele al cliente para disculparte por la espera.").catch(() => {});
   }
   void notifyOrder(order.id, "payment_confirmed").catch(() => {});
+  const deliver = () =>
+    fulfillOrder(order.id).catch((err) => {
+      console.error(`[orders] la entrega de ${order.number} no arrancó:`, (err as Error).message);
+    });
+  if (opts.deliverAfterResponse?.(deliver)) return { handled: true };
   await fulfillOrder(order.id);
   return { handled: true };
+}
+
+/**
+ * Recargas pagadas que se quedaron sin entrega (la tienda se reinició o falló la base justo después de confirmar el
+ * pago y antes de enviar la recarga): se envían solas desde el mantenimiento, a los 3 min del pago. Nunca se compra dos
+ * veces: la entrega es única por pedido, y se mantiene la protección de costo (sin «force»).
+ */
+export async function deliverPaidWithoutDelivery(now = Date.now()): Promise<number> {
+  const orders = await db.order.findMany({
+    where: { type: "TOPUP", status: "PAID", delivery: { is: null }, paidAt: { lt: new Date(now - 3 * 60_000), gte: new Date(now - 48 * 3600_000) } },
+    select: { id: true, number: true },
+    orderBy: { paidAt: "asc" },
+    take: 10,
+  });
+  let started = 0;
+  for (const o of orders) {
+    try {
+      await addEvent(o.id, "DELIVERY_RESUMED", "La entrega no había arrancado después del pago: se envía ahora.", "SYSTEM");
+      await fulfillOrder(o.id);
+      started++;
+    } catch (err) {
+      console.error(`[orders] no se pudo enviar la recarga pagada ${o.number}:`, (err as Error).message);
+    }
+  }
+  return started;
 }
 
 /** Links de cobro iniciados para la orden (sus ids no cuentan como transacciones distintas). */
