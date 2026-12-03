@@ -179,7 +179,7 @@ jobs:
             const orders = await db.order.findMany({
               where: { isTest: false, OR: [{ createdAt: { gte: since } }, { paidAt: { gte: since } }, { updatedAt: { gte: new Date(now - 36 * H) } }] },
               orderBy: { createdAt: "desc" }, take: 300,
-              include: { payments: true, delivery: { select: { status: true, attempts: true } }, events: { where: { type: { in: ["CHECKOUT_STARTED", "PAYMENT_CONFIRMED"] } }, orderBy: { createdAt: "asc" }, select: { type: true, actor: true, data: true, createdAt: true } } },
+              include: { payments: true, delivery: { select: { status: true, attempts: true, providerRef: true, lastError: true, updatedAt: true } }, events: { where: { type: { in: ["CHECKOUT_STARTED", "PAYMENT_CONFIRMED"] } }, orderBy: { createdAt: "asc" }, select: { type: true, actor: true, data: true, createdAt: true } } },
             });
             const alerts = [];
             const lines = [];
@@ -207,6 +207,12 @@ jobs:
               }
               if ((o.status === "CANCELLED" || o.status === "PENDING_PAYMENT") && paidLinks.length) flags.push("✖ BOLD DICE PAGADO pero el pedido NO está pagado");
               if (o.status === "DELIVERY_FAILED") flags.push("⚠ entrega fallida");
+              // Pagado y aún sin entregar: cómo va la entrega (sin referencias ni datos del cliente; el error sin números largos).
+              if (["PAID", "PROCESSING", "DELIVERY_FAILED"].includes(o.status)) {
+                const d = o.delivery;
+                const prod = String(o.itemSnapshot?.name ?? "").slice(0, 40);
+                flags.push(d ? `entrega ${d.status} · ${d.providerRef ? "con orden en el proveedor" : "SIN orden en el proveedor"} · intentos ${d.attempts} · actualizada hace ${Math.round((now - new Date(d.updatedAt).getTime()) / 60000)} min${d.lastError ? ` · último error: ${String(d.lastError).replace(/[0-9]{5,}/g, "…").replace(/[A-Za-z0-9_-]{24,}/g, "…").slice(0, 90)}` : ""} · ${prod}` : `SIN entrega creada · ${prod}`);
+              }
               if (flags.some((f) => f.startsWith("✖"))) alerts.push(short(o.number));
               lines.push({ day: ymd(o.createdAt), txt: `${short(o.number)} · creado ${fmt(o.createdAt)} · ${o.type === "TOPUP" ? "recarga" : "cuenta"} · ${o.status}${o.paidAt ? ` · pagado ${fmt(o.paidAt)}${via ? ` (${via})` : ""}` : ""}${o.deliveredAt ? ` · entregado ${fmt(o.deliveredAt)}` : ""} · cobro en tienda: ${o.payments.map((p) => `${p.status}${p.method ? " " + p.method : ""}`).join(", ") || "ninguno"} · Bold: ${linkTxt}${paidLinks.length ? (amountOk ? " · monto igual ✔" : "") : ""}${flags.length ? " · " + flags.join(" · ") : ""}` });
             }
