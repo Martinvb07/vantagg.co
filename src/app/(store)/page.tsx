@@ -18,6 +18,9 @@ import { env } from "@/lib/env";
 import { accountsVisible, getPackages, getLiveDeliveries } from "@/server/catalog";
 import { getSettings } from "@/server/settings";
 import { getPublicRanking } from "@/server/ranking";
+import { getPublicReviews, getReviewSummary } from "@/server/reviews";
+import { ReviewsSection } from "@/components/reviews/reviews-section";
+import { REVIEW_MIN_TO_SHOW } from "@/domain/reviews";
 import type { Metadata } from "next";
 
 // Canónica solo en el inicio (antes la heredaban todas las páginas sin canónica propia).
@@ -76,6 +79,8 @@ const SHORTCUTS = [
 export default async function HomePage() {
   const [packages, recent, settings, heroBanners, ranking] = await Promise.all([getPackages(), getLiveDeliveries(10).catch(() => ({ items: [], stats: { today: 0, diamonds30d: 0 } })), getSettings(), db.promoBanner.findMany({ where: { placement: "TOP", active: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true, title: true, imageUrl: true, imageMobileUrl: true, href: true } }).catch(() => []), getPublicRanking().catch(() => null)]);
   const showAccounts = await accountsVisible();
+  // Opiniones: se muestran desde que hay REVIEW_MIN_TO_SHOW calificaciones (si la consulta falla, la sección no sale).
+  const [reviewSummary, reviews] = await Promise.all([getReviewSummary().catch(() => null), getPublicReviews({ take: 6 }).catch(() => null)]);
   // Carrusel: los eventos de Free Fire vigentes (src/content/event-banners.ts, se apagan solos), el banner de la
   // temporada (Halloween o Navidad) y detrás los del panel, igual que siempre.
   // En Navidad, los banners del panel se ven en su versión navideña (sin tocar lo guardado).
@@ -165,6 +170,9 @@ export default async function HomePage() {
 
         {/* Compras en vivo: últimas 10 compras pagadas (reales), se actualiza sola */}
         <LivePurchases initial={recent} />
+
+        {/* Opiniones de compras verificadas (promedio real de todas las calificaciones) */}
+        {reviewSummary && reviewSummary.count >= REVIEW_MIN_TO_SHOW && <ReviewsSection summary={reviewSummary} reviews={reviews?.items ?? []} />}
 
         <BannerSlot slot="HOME_TRUST" variant="wide" label="Cómo comprar" />
 

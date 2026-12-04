@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { safeEqual } from "@/lib/crypto";
 import { isStaff, type SessionUser } from "@/lib/auth";
 import { regionLabel } from "@/domain/topup-regions";
+import { canReview } from "@/domain/reviews";
 
 /**
  * Vista de pedido para el cliente. Acceso permitido con:
@@ -19,6 +20,8 @@ export async function getOrderForCustomer(number: string, token: string | undefi
       delivery: { select: { status: true, simulated: true } },
       package: { select: { slug: true } },
       account: { select: { slug: true, images: { take: 1, orderBy: { sortOrder: "asc" }, select: { url: true } } } },
+      review: { select: { rating: true, comment: true, name: true, status: true, reply: true } },
+      user: { select: { name: true } },
     },
   });
   if (!order) return null;
@@ -58,6 +61,11 @@ export async function getOrderForCustomer(number: string, token: string | undefi
     simulatedDelivery: order.delivery?.simulated ?? false,
     image: order.account?.images[0]?.url ?? null,
     productHref: order.package ? `/recargas?paquete=${order.package.slug}` : order.account ? `/cuentas/${order.account.slug}` : null,
+    /** Su opinión (si ya calificó) y si todavía puede calificar o cambiarla. */
+    review: order.review,
+    canReview: canReview(order),
+    /** Nombre sugerido para la opinión (de la cuenta o del pedido); el cliente lo cambia o lo quita. */
+    reviewName: order.user?.name ?? order.customerName ?? null,
   };
 }
 

@@ -432,6 +432,7 @@ model Order {
   tickets       SupportTicket[]
   notifications Notification[]
   messages      OrderMessage[]
+  review        Review?
 
   // Chat de entrega (pedidos de cuentas)
   chatUnreadStaff    Int              @default(0)
@@ -509,6 +510,36 @@ model Delivery {
   costCheckedAt  DateTime?
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
+}
+
+/// Calificación del cliente (Inicio → «Lo que dicen los jugadores» y /opiniones). Una por pedido entregado.
+/// PUBLISHED: el comentario se ve en la tienda. PENDING: el comentario espera revisión del equipo (tenía enlaces,
+/// teléfonos o groserías). HIDDEN: el equipo ocultó el comentario. La calificación (estrellas) cuenta en el promedio
+/// en los tres casos, así el promedio es el real.
+enum ReviewStatus {
+  PUBLISHED
+  PENDING
+  HIDDEN
+}
+
+model Review {
+  id        String       @id @default(cuid())
+  orderId   String       @unique
+  order     Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rating    Int // 1 a 5
+  comment   String?      @db.VarChar(300)
+  /// Nombre con el que se muestra (primer nombre que eligió el cliente, o «Jugador»).
+  name      String       @db.VarChar(40)
+  status    ReviewStatus @default(PENDING)
+  /// Por qué quedó en revisión (enlace, teléfono, grosería…). Solo para el equipo.
+  flag      String?      @db.VarChar(40)
+  /// Respuesta pública del equipo.
+  reply     String?      @db.VarChar(400)
+  repliedAt DateTime?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@index([status, createdAt])
 }
 
 model OrderEvent {

@@ -6,6 +6,7 @@ import type { LiveData, LivePurchase } from "@/server/catalog";
 import { LogoMark } from "@/components/brand/logo";
 import { timeAgo } from "@/components/store/time-ago";
 import { cn } from "@/lib/utils";
+import { formatDuration } from "@/domain/reviews";
 
 const REFRESH_MS = 15_000;
 const num = new Intl.NumberFormat("es-CO");
@@ -277,7 +278,8 @@ export function LivePurchases({ initial }: { initial: LiveData }) {
   const hud = [
     stats.today > 0 && { icon: BadgeCheck, value: num.format(stats.today), label: stats.today === 1 ? "Entrega hoy" : "Entregas hoy" },
     stats.diamonds30d > 0 && { icon: Gem, value: num.format(stats.diamonds30d), label: "Diamantes en 30 días" },
-    { icon: Zap, value: "Al instante", label: "Entrega" },
+    // Tiempo real de entrega (mediana de 30 días) cuando hay datos; si no, el texto de siempre.
+    stats.typicalSec != null ? { icon: Zap, value: formatDuration(stats.typicalSec), label: "Entrega típica" } : { icon: Zap, value: "Al instante", label: "Entrega" },
   ].filter(Boolean) as Array<{ icon: typeof Gem; value: string; label: string }>;
 
   return (

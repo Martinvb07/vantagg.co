@@ -46,4 +46,11 @@ describe.skipIf(!cfg.enabled)("Entregas en vivo con Armas Evo (base de pruebas)"
     ]);
     expect(live.stats.today - before).toBe(2); // diamantes y tarjeta; los Evo no
   });
+
+  it("con 10 o más entregas en 30 días muestra el tiempo típico de entrega (la mediana, sin Evo)", async () => {
+    for (let i = 10; i < 22; i++) await order(i, { name: "110 diamantes", diamonds: 100, bonusDiamonds: 10 });
+    const live = await getLiveDeliveries(10);
+    expect(typeof live.stats.typicalSec).toBe("number");
+    expect(live.stats.typicalSec).toBeGreaterThanOrEqual(0);
+  });
 });

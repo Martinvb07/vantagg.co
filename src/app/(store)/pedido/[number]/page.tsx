@@ -25,6 +25,8 @@ import { chatState, listMessages, markRead } from "@/server/chat";
 import { OrderChat } from "@/components/orders/order-chat";
 import { rankingStandingForOrder } from "@/server/ranking";
 import { TopStanding } from "@/components/store/top-standing";
+import { ReviewForm } from "@/components/reviews/review-form";
+import { parseRating } from "@/domain/reviews";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Estado del pedido", robots: { index: false, follow: false } };
@@ -47,8 +49,8 @@ function within<T>(ms: number, task: Promise<T>, fallback: T): Promise<T> {
   return Promise.race([task.catch(() => fallback), new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
 }
 
-export default async function OrderPage({ params, searchParams }: { params: Promise<{ number: string }>; searchParams: Promise<{ t?: string; from?: string }> }) {
-  const [{ number }, { t, from }] = await Promise.all([params, searchParams]);
+export default async function OrderPage({ params, searchParams }: { params: Promise<{ number: string }>; searchParams: Promise<{ t?: string; from?: string; calificar?: string }> }) {
+  const [{ number }, { t, from, calificar }] = await Promise.all([params, searchParams]);
   const user = await getCurrentUser();
   const orderNumber = decodeURIComponent(number).toUpperCase();
   let order = await getOrderForCustomer(orderNumber, t, user);
@@ -213,6 +215,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           </div>
         )}
       </section>
+
+      {/* Opinión del cliente: pedido entregado (compra verificada). Las estrellas del correo llegan con ?calificar=N. */}
+      {!order.viewerIsStaff && (order.canReview || order.review) && (
+        <ReviewForm number={order.number} token={order.trackingToken} existing={order.review} suggestedName={order.reviewName} preset={order.canReview ? parseRating(calificar) : null} canEdit={order.canReview} />
+      )}
 
       {chat.state !== "hidden" && (
         <div id="chat" className="mt-4 scroll-mt-24">

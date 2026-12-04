@@ -8,6 +8,7 @@ import { quotePrice, type PriceQuote } from "@/domain/pricing";
 import { PASS_INFO, passKindOf, passOf, type PassKind } from "@/domain/packs";
 import { compareRegions, DEFAULT_TOPUP_REGION, parseRegionList, regionFlag, regionLabel } from "@/domain/topup-regions";
 import { formatNumber } from "@/lib/money";
+import { medianSeconds } from "@/domain/reviews";
 import { getSettings } from "./settings";
 
 // ---------------------------------------------------------------------
@@ -266,7 +267,8 @@ export type LivePurchase = {
   at: string; // momento de la compra (pago; ISO)
   deliverySec: number | null; // del pago a la entrega
 };
-export type LiveStats = { today: number; diamonds30d: number };
+/** typicalSec: mediana de pago → entrega de los últimos 30 días (null si hay pocas entregas para decirlo). */
+export type LiveStats = { today: number; diamonds30d: number; typicalSec?: number | null };
 export type LiveData = { items: LivePurchase[]; stats: LiveStats };
 
 /** «12****89»: solo los dos primeros y los dos últimos dígitos del ID de jugador (largo fijo, no revela cuántos tiene). */
@@ -280,6 +282,9 @@ type Snap = { name?: string; diamonds?: number; bonusDiamonds?: number };
 /** Pedido de fragmentos o cajas Evo (por el nombre guardado en el pedido). */
 const isEvoStockOrder = (type: string, snap: Snap) => type === "TOPUP" && !snap.diamonds && /^evo-(frag|box)-/.test(passKindOf(snap.name ?? "") ?? "");
 const DELIVERED = { status: "DELIVERED", isTest: false, deliveredAt: { not: null }, paidAt: { not: null } } as const;
+
+/** Entregas mínimas en 30 días para mostrar el tiempo típico de entrega. */
+export const TYPICAL_MIN_SAMPLES = 10;
 
 /**
  * Últimas compras entregadas (reales, no de prueba) y cifras de confianza para la tienda. Van en el orden en que se
@@ -301,7 +306,7 @@ export async function getLiveDeliveries(take = 10): Promise<LiveData> {
       where: { ...DELIVERED, type: "TOPUP", paidAt: { gte: new Date(Date.now() - 30 * 86400_000) } },
       orderBy: { paidAt: "desc" },
       take: 5000,
-      select: { itemSnapshot: true },
+      select: { type: true, itemSnapshot: true, paidAt: true, deliveredAt: true },
     }),
   ]);
   // Del pago a la entrega; si pasó más de una hora (pago confirmado tarde) no se muestra como tiempo de entrega.
@@ -331,8 +336,12 @@ export async function getLiveDeliveries(take = 10): Promise<LiveData> {
     const s = (o.itemSnapshot ?? {}) as Snap;
     return n + (s.diamonds ?? 0) + (s.bonusDiamonds ?? 0);
   }, 0);
+  // Tiempo típico de entrega (mediana de los últimos 30 días, sin Evo, que tiene su propio plazo): dato real, no
+  // una promesa; las entregas lentas también cuentan. Con pocas entregas no se calcula.
+  const times = month.filter((o) => !isEvoStockOrder(o.type, (o.itemSnapshot ?? {}) as Snap)).flatMap((o) => (o.paidAt && o.deliveredAt ? [Math.max(0, Math.round((o.deliveredAt.getTime() - o.paidAt.getTime()) / 1000))] : []));
+  const typicalSec = times.length >= TYPICAL_MIN_SAMPLES ? medianSeconds(times) : null;
   // «Entregas hoy»: sin fragmentos ni cajas Evo (salen en el feed, pero no se cuentan).
-  return { items, stats: { today: today.filter((o) => !isEvoStockOrder(o.type, (o.itemSnapshot ?? {}) as Snap)).length, diamonds30d } };
+  return { items, stats: { today: today.filter((o) => !isEvoStockOrder(o.type, (o.itemSnapshot ?? {}) as Snap)).length, diamonds30d, typicalSec } };
 }
 
 /**

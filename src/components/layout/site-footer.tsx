@@ -38,6 +38,7 @@ const COLUMNS = [
       { href: "/pedido", label: "Rastrear pedido" },
       { href: "/ayuda", label: "Centro de ayuda" },
       { href: "/medios-de-pago", label: "Medios de pago" },
+      { href: "/opiniones", label: "Opiniones de clientes" },
       { href: "/ayuda#contacto", label: "Contactar soporte" },
       { href: "/ayuda?tema=reembolso#contacto", label: "Solicitar reembolso" },
     ],

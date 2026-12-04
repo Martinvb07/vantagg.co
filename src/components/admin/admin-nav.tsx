@@ -24,6 +24,7 @@ import {
   Receipt,
   Settings,
   ShieldCheck,
+  Star,
   Ticket,
   Trophy,
   UserRound,
@@ -34,7 +35,7 @@ import {
 import { cn } from "@/lib/utils";
 import { logoutAction } from "@/app/actions/auth";
 
-type Badge = "orders" | "claims" | "tickets" | "chats";
+type Badge = "orders" | "claims" | "tickets" | "chats" | "reviews";
 type Item = { href: string; label: string; icon: typeof Home; admin: boolean; badge?: Badge };
 type Group = { title?: string; items: Item[]; collapsible?: boolean };
 
@@ -67,6 +68,7 @@ const GROUPS: Group[] = [
     items: [
       { href: "/admin/soporte", label: "Soporte", icon: Inbox, admin: false, badge: "tickets" },
       { href: "/admin/reclamos", label: "Reclamos", icon: Flag, admin: false, badge: "claims" },
+      { href: "/admin/opiniones", label: "Opiniones", icon: Star, admin: false, badge: "reviews" },
     ],
   },
   {

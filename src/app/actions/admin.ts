@@ -30,6 +30,7 @@ import { EVO_MIN_MARGIN_PCT, floorPrice, minMarginFor } from "@/domain/topup-reg
 import { parseConversionLabel, parseGoogleTagIds } from "@/domain/google-tag";
 import { parseMetaPixelId } from "@/domain/meta-pixel";
 import { evoMinPrice, supplierRate } from "@/server/supplier";
+import { moderateReview } from "@/server/reviews";
 
 export type ActionResult = { ok: boolean; message: string } | null;
 
@@ -498,6 +499,24 @@ export async function claimAction(_: ActionResult, form: FormData): Promise<Acti
         ? "Reclamación procedente: publicación retirada."
         : "Reclamación descartada. Puedes reactivar la publicación desde su ficha.",
   );
+}
+
+// =====================================================================
+// Opiniones de clientes
+// =====================================================================
+
+export async function reviewAction(_: ActionResult, form: FormData): Promise<ActionResult> {
+  const user = await requireStaff();
+  const id = str(form, "id");
+  const op = z.enum(["publish", "hide", "reply", "delete_reply"]).safeParse(str(form, "op"));
+  if (!op.success) return fail("Operación no soportada.");
+  const r = await moderateReview(id, op.data, str(form, "reply"));
+  if (!r.ok) return fail(r.error);
+  await audit({ actorId: user.id, action: `review.${op.data}`, entity: "Review", entityId: id });
+  revalidatePath("/admin/opiniones");
+  revalidatePath("/opiniones");
+  revalidatePath("/");
+  return ok(op.data === "publish" ? "Comentario publicado." : op.data === "hide" ? "Comentario oculto (las estrellas siguen contando en el promedio)." : op.data === "reply" ? "Respuesta publicada." : "Respuesta eliminada.");
 }
 
 export async function ticketAction(_: ActionResult, form: FormData): Promise<ActionResult> {

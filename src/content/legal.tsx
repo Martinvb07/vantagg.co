@@ -140,6 +140,11 @@ export const LEGAL: Record<string, LegalDoc> = {
           <li><strong>Para comprar:</strong> correo electrónico e ID de jugador de Free Fire (para entregar la recarga). Nada más es obligatorio.</li>
           <li><strong>Si creas una cuenta:</strong> nombre y correo; opcionalmente teléfono, foto de perfil e ID de jugador guardado para recargar más rápido.</li>
           <li><strong>Si escribes a soporte o abres un reclamo:</strong> tu correo y lo que nos cuentes.</li>
+          <li>
+            <strong>Si calificas una compra (opcional):</strong> tus estrellas y tu comentario. En la tienda se publican con tu primer nombre (o «Jugador»
+            si no quieres mostrarlo) y el producto que compraste; nunca tu correo, tu ID ni tus datos de pago. Puedes cambiarla durante 30 días o
+            pedirnos que quitemos el comentario.
+          </li>
           <li><strong>Datos técnicos mínimos:</strong> una huella anonimizada de la dirección IP y el tipo de navegador de tus sesiones, para prevenir abusos y proteger tu cuenta.</li>
           <li>
             <strong>Tu país aproximado:</strong> lo calculamos en nuestro servidor a partir de tu dirección IP (con la base pública de DB-IP) solo para

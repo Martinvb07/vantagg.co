@@ -66,6 +66,7 @@ export function tokenOrderEmail(b: Brand, t: TokenOrderTemplate, o: OrderEmailDa
         preheader: "Tu compra Evo fue entregada",
         cta: more,
         secondary: { label: "Ver el detalle del pedido", url: o.link },
+        rate: o.isTest ? undefined : { url: o.link },
         note: test,
       },
     },

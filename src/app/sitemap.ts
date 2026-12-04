@@ -17,6 +17,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...(withAccounts ? [{ url: `${base}/cuentas`, lastModified: now, changeFrequency: "daily" as const, priority: 0.9 }] : []),
     { url: `${base}/ayuda`, lastModified: now, changeFrequency: "monthly", priority: 0.5 },
     { url: `${base}/medios-de-pago`, lastModified: now, changeFrequency: "monthly", priority: 0.5 },
+    { url: `${base}/opiniones`, lastModified: now, changeFrequency: "daily", priority: 0.5 },
     { url: `${base}/pedido`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
     ...Object.keys(LEGAL).map((s) => ({ url: `${base}/legal/${s}`, changeFrequency: "yearly" as const, priority: 0.2 })),
   ];

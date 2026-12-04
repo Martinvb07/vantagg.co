@@ -53,6 +53,8 @@ export type Block = {
   note?: string;
   code?: string;
   quote?: string;
+  /** «¿Cómo te fue?»: cinco estrellas que abren el pedido con esa calificación marcada (el cliente confirma allá). */
+  rate?: { url: string };
   internal?: boolean; // aviso al equipo: pie distinto, sin ayuda al cliente
   unsubscribeUrl?: string; // correo de ofertas: pie con «Darte de baja» (Ley 1581)
   shop?: { label: string; url: string }; // primer enlace del pie (por defecto «Recargar diamantes»)
@@ -98,6 +100,11 @@ function layout(b: Brand, k: Block): string {
       }<p style="margin:14px 0 0;font:12px/1.5 ${FONT};color:${C.faint}">¿El botón no funciona? Copia este enlace:<br><a href="${esc(k.cta.url)}" style="color:${C.faint};word-break:break-all">${esc(k.cta.url)}</a></p>`
     : "";
   const note = k.note ? `<p style="margin:24px 0 0;padding-top:18px;border-top:1px solid ${C.line};font:12.5px/1.65 ${FONT};color:${C.muted}">${esc(k.note)}</p>` : "";
+  const rate = k.rate
+    ? `<div style="margin:26px 0 0;padding:18px 14px 16px;border-radius:14px;background:${C.soft};border:1px solid ${C.line};text-align:center"><p style="margin:0;font:700 15px/1.4 ${FONT};color:${C.ink}">¿Cómo te fue con tu compra?</p><p style="margin:4px 0 10px;font:13px/1.5 ${FONT};color:${C.muted}">Toca una estrella para calificarnos. Tu opinión ayuda a otros jugadores.</p><table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:0 auto"><tr>${[1, 2, 3, 4, 5]
+        .map((n) => `<td style="padding:0 2px"><a href="${esc(rateUrl(k.rate!.url, n))}" title="${n} ${n === 1 ? "estrella" : "estrellas"}" style="display:inline-block;padding:2px 3px;font:32px/1 ${FONT};color:#f5b301;text-decoration:none">&#9733;</a></td>`)
+        .join("")}</tr></table><p style="margin:6px 0 0;font:11.5px ${FONT};color:${C.faint}">1 = mala &nbsp;·&nbsp; 5 = excelente</p></div>`
+    : "";
 
   const help = k.internal
     ? ""
@@ -135,7 +142,7 @@ ${esc(b.storeName)} es una tienda independiente. Free Fire es una marca de Garen
   ${k.badge ? `<span style="display:inline-block;padding:5px 11px;border-radius:999px;background:${tone.bg};font:800 10.5px ${FONT};letter-spacing:1.4px;text-transform:uppercase;color:${tone.fg}">${esc(k.badge)}</span>` : ""}
   <h1 style="margin:${k.badge ? 14 : 0}px 0 0;font:800 25px/1.25 ${FONT};letter-spacing:-0.3px;color:${C.ink}">${esc(k.title)}</h1>
   <p style="margin:12px 0 0;font:15.5px/1.6 ${FONT};color:${C.text}">${esc(k.intro)}</p>
-  ${k.steps ? stepsHtml(k.steps) : ""}${code}${quote}${k.rows?.length ? rowsHtml(k.rows) : ""}${cta}${note}
+  ${k.steps ? stepsHtml(k.steps) : ""}${code}${quote}${k.rows?.length ? rowsHtml(k.rows) : ""}${cta}${rate}${note}
 </td></tr>
 ${help}
 </table>
@@ -155,6 +162,7 @@ function plain(b: Brand, k: Block): string {
     k.rows?.length ? `\n${k.rows.map(([l, v]) => `${l}: ${v}`).join("\n")}` : "",
     k.cta ? `\n${k.cta.label}: ${k.cta.url}` : "",
     k.secondary ? `${k.secondary.label}: ${k.secondary.url}` : "",
+    k.rate ? `\n¿Cómo te fue con tu compra? Califícanos aquí: ${k.rate.url}#calificar` : "",
     k.note ? `\n${k.note}` : "",
     "",
     k.internal ? `— Aviso interno de ${b.storeName}` : `¿Ayuda? ${b.appUrl}/ayuda${b.supportEmail ? ` · ${b.supportEmail}` : ""}\n— ${b.storeName}`,
@@ -163,6 +171,9 @@ function plain(b: Brand, k: Block): string {
     .filter((x) => x !== "")
     .join("\n");
 }
+
+/** Enlace del pedido con la calificación marcada: …/pedido/N?t=…&calificar=5#calificar. */
+export const rateUrl = (link: string, stars: number) => `${link}${link.includes("?") ? "&" : "?"}calificar=${stars}#calificar`;
 
 export const build = (b: Brand, subject: string, k: Block): Email => ({ subject, html: layout(b, k), text: plain(b, k) });
 
@@ -293,6 +304,8 @@ export function orderEmail(b: Brand, t: OrderTemplate, o: OrderEmailData): Email
   const labels = account ? ["Pedido", "Pago", "Cuenta entregada"] : ["Pedido", "Pago", o.isPass ? "Entregado" : "Diamantes entregados"];
   const steps = (done: number, problem = false): Steps => ({ labels, done, problem });
   const sorry = o.late ? "Te pedimos disculpas por la demora: hubo un retraso en nuestro sistema, ya resuelto. Tu pago siempre estuvo seguro. " : "";
+  // Calificar la compra: solo pedidos reales (no de prueba ni premios del Top 3).
+  const rate = !o.isTest && !o.prize ? { url: o.link } : undefined;
 
   const map: Record<OrderTemplate, { subject: string; block: Omit<Block, "rows"> }> = {
     order_created: {
@@ -321,10 +334,10 @@ export function orderEmail(b: Brand, t: OrderTemplate, o: OrderEmailData): Email
     delivered: {
       subject: account ? `Entrega completada · ${o.number}` : o.isPass ? `¡Tu compra llegó! · ${o.number}` : `¡Tus diamantes llegaron! · ${o.number}`,
       block: account
-        ? { badge: "Entregado", tone: "success", steps: steps(3), title: "Entrega completada", intro: sorry + "Cambia la contraseña y el correo de recuperación de la cuenta si aún no lo hiciste. El chat sigue abierto 7 días por si necesitas algo.", preheader: "Tu cuenta fue entregada", cta: view, note: test }
+        ? { badge: "Entregado", tone: "success", steps: steps(3), title: "Entrega completada", intro: sorry + "Cambia la contraseña y el correo de recuperación de la cuenta si aún no lo hiciste. El chat sigue abierto 7 días por si necesitas algo.", preheader: "Tu cuenta fue entregada", cta: view, note: test, rate }
         : o.prize
           ? { badge: "Premio entregado", tone: "success", steps: steps(3), title: "¡Tu premio llegó!", intro: `Abre Free Fire y revisa tu saldo: ya tienes tus diamantes del ${o.prize}. Gracias por ser de los que más recargan con nosotros.`, preheader: "Tu premio ya está en tu cuenta", cta: { label: "Volver a recargar", url: `${b.appUrl}/recargas` }, secondary: { label: "Ver el detalle", url: o.link }, note: test }
-          : { badge: "Entregado", tone: "success", steps: steps(3), title: o.isPass ? "¡Tu compra llegó!" : "¡Tus diamantes llegaron!", intro: sorry + (o.isPass ? `Abre Free Fire: ${o.item} ya está en tu cuenta. Gracias por comprar con nosotros.` : "Abre Free Fire y revisa tu saldo. Gracias por comprar con nosotros."), preheader: "Recarga entregada", cta: { label: "Volver a recargar", url: `${b.appUrl}/recargas` }, secondary: { label: "Ver el detalle del pedido", url: o.link }, note: test },
+          : { badge: "Entregado", tone: "success", steps: steps(3), title: o.isPass ? "¡Tu compra llegó!" : "¡Tus diamantes llegaron!", intro: sorry + (o.isPass ? `Abre Free Fire: ${o.item} ya está en tu cuenta. Gracias por comprar con nosotros.` : "Abre Free Fire y revisa tu saldo. Gracias por comprar con nosotros."), preheader: "Recarga entregada", cta: { label: "Volver a recargar", url: `${b.appUrl}/recargas` }, secondary: { label: "Ver el detalle del pedido", url: o.link }, note: test, rate },
     },
     delivery_failed: {
       subject: account ? `Estamos revisando tu entrega · ${o.number}` : `Tu recarga se está demorando · ${o.number}`,
