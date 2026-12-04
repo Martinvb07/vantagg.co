@@ -196,6 +196,9 @@ jobs:
           ini=$(curl -s --max-time 20 "$B/")
           echo "  temporada: $(printf '%s' "$ini" | grep -o 'data-season="[a-z]*"' | head -1 || true) · banner navideño: $(printf '%s' "$ini" | grep -c 'hero-navidad' || true)"
           revisar /promo/hero-navidad.svg 200
+          # Banners de eventos vigentes, en el orden en que salen en el carrusel del inicio.
+          echo "  banners de eventos (en orden): $(printf '%s' "$ini" | grep -o 'eventos/[a-z0-9-]*\.svg' | awk '!s[$0]++' | head -6 | tr '\n' ' ' || true)"
+          for f in $(printf '%s' "$ini" | grep -o '/promo/[a-z/]*eventos/[a-z0-9/-]*\.svg' | sort -u | head -12); do revisar "$f" 200; done
           echo "== rutas ocultas o privadas"
           revisar /admin 404 "(el panel no debe existir sin la dirección secreta)"
           revisar /acceso-equipo 404
