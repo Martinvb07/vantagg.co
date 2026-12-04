@@ -823,8 +823,8 @@ const EVENT_ART = (name) => `data:image/webp;base64,${readFileSync(join(dirname(
 function svgEvent(w, h, art, box, fade, body) {
   const stars = `<g fill="#fff">${Array.from({ length: Math.round(w / 45) }, (_, i) => `<circle cx="${(i * 337 + 41) % w}" cy="${(i * 211 + 17) % h}" r="${[1, 1.6, 2.2][i % 3]}" opacity="${(0.3 + (i % 4) * 0.15).toFixed(2)}"/>`).join("")}</g>`;
   const fadeGrad =
-    fade === "left"
-      ? `<linearGradient id="fade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".28" stop-color="#fff"/></linearGradient>`
+    fade === "left" || fade === "left-short"
+      ? `<linearGradient id="fade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="${fade === "left" ? ".28" : ".1"}" stop-color="#fff"/></linearGradient>`
       : `<linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset=".72" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
 <defs>
@@ -861,6 +861,10 @@ ${cta(44, 540, "RECARGAR  →", 17)}`;
   // Puños «Cometa Cósmico» (salieron el 17 de noviembre de 2026, Free Fire Latinoamérica).
   add("eventos/punos-cometa-cosmico.svg", svgEvent(HERO.w, HERO.h, "punos-d", desk, "left", deskText("¡YA LLEGARON!", "LOS PUÑOS")));
   add("eventos/m/punos-cometa-cosmico.svg", svgEvent(MOB.w, MOB.h, "punos-m", mob, "bottom", mobText("¡YA LLEGARON", "LOS PUÑOS!")));
+  // Colaboración Free Fire × Ben 10, conjunto Ben Tennyson (salió el 4 de diciembre de 2026, Free Fire Latinoamérica).
+  // El arte completo trae su etiqueta «1 CONJUNTO, 3 FORMAS» a la izquierda: se funde poco para que se lea entera.
+  add("eventos/ben-10.svg", svgEvent(HERO.w, HERO.h, "ben10-d", desk, "left-short", deskText("¡YA LLEGÓ", "BEN 10!")));
+  add("eventos/m/ben-10.svg", svgEvent(MOB.w, MOB.h, "ben10-m", mob, "bottom", mobText("¡YA LLEGÓ", "BEN 10!")));
 }
 
 eventBanners();

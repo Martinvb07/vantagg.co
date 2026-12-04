@@ -35,6 +35,17 @@ export const EVENT_BANNERS: EventBanner[] = [
     from: "2026-11-17",
     to: "2026-11-23",
   },
+  // Colaboración Free Fire × Ben 10 (conjunto Ben Tennyson), 4 de diciembre de 2026: arte oficial del juego que envió el
+  // dueño. No se sabe aún cuándo termina: se deja hasta el 20 de diciembre y se ajusta si cambia.
+  {
+    id: "ben-10",
+    title: "Free Fire × Ben 10: llegó el conjunto Ben Tennyson, recarga tus diamantes",
+    imageUrl: "/promo/eventos/ben-10.svg",
+    imageMobileUrl: "/promo/eventos/m/ben-10.svg",
+    href: "/recargas",
+    from: "2026-12-04",
+    to: "2026-12-20",
+  },
 ];
 
 /** Los que están vigentes hoy (hora de Colombia), en el orden de la lista. */

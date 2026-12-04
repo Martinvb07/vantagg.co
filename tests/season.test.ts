@@ -108,6 +108,10 @@ describe("banners en Navidad", () => {
   it("los banners de los eventos de la semana existen, tienen versión navideña y salen en su rango de fechas", () => {
     expect(activeEventBanners(co("2026-11-20")).map((e) => e.id)).toEqual(["evo-awm-abismo-cosmico", "punos-cometa-cosmico"]);
     expect(activeEventBanners(co("2026-11-24"))).toEqual([]);
+    // Colaboración Ben 10: del 4 al 20 de diciembre de 2026, de primero en el carrusel.
+    expect(activeEventBanners(co("2026-12-04")).map((e) => e.id)).toEqual(["ben-10"]);
+    expect(activeEventBanners(co("2026-12-20")).map((e) => e.id)).toEqual(["ben-10"]);
+    expect(activeEventBanners(co("2026-12-21"))).toEqual([]);
     for (const e of EVENT_BANNERS) expect(NAVIDAD_BANNERS.has(e.imageUrl), e.id).toBe(true);
     for (const e of EVENT_BANNERS) {
       for (const u of [e.imageUrl, e.imageMobileUrl]) expect(existsSync(join(process.cwd(), "public", u)), u).toBe(true);
