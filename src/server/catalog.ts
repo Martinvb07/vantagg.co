@@ -268,7 +268,8 @@ export type LivePurchase = {
   deliverySec: number | null; // del pago a la entrega
 };
 /** typicalSec: mediana de pago → entrega de los últimos 30 días (null si hay pocas entregas para decirlo). */
-export type LiveStats = { today: number; diamonds30d: number; typicalSec?: number | null };
+/** diamondsTotal: todos los diamantes entregados desde que abrió la tienda (solo sube; antes era una ventana de 30 días que bajaba sola). */
+export type LiveStats = { today: number; diamondsTotal: number; typicalSec?: number | null };
 export type LiveData = { items: LivePurchase[]; stats: LiveStats };
 
 /** «12****89»: solo los dos primeros y los dos últimos dígitos del ID de jugador (largo fijo, no revela cuántos tiene). */
@@ -283,6 +284,21 @@ type Snap = { name?: string; diamonds?: number; bonusDiamonds?: number };
 const isEvoStockOrder = (type: string, snap: Snap) => type === "TOPUP" && !snap.diamonds && /^evo-(frag|box)-/.test(passKindOf(snap.name ?? "") ?? "");
 const DELIVERED = { status: "DELIVERED", isTest: false, deliveredAt: { not: null }, paidAt: { not: null } } as const;
 
+/**
+ * Diamantes entregados en total (diamantes + bonus de cada recarga real entregada, sin pedidos de prueba). Se suma en
+ * la base de datos para no traer todos los pedidos; tarjetas, pases y Evo no suman diamantes.
+ */
+export async function deliveredDiamondsTotal(): Promise<number> {
+  const rows = await db.$queryRaw<{ total: bigint | number | string | null }[]>`
+    SELECT COALESCE(SUM(
+      COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(itemSnapshot, '$.diamonds')) AS UNSIGNED), 0) +
+      COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(itemSnapshot, '$.bonusDiamonds')) AS UNSIGNED), 0)
+    ), 0) AS total
+    FROM \`Order\`
+    WHERE status = 'DELIVERED' AND isTest = false AND type = 'TOPUP' AND deliveredAt IS NOT NULL`;
+  return Number(rows[0]?.total ?? 0);
+}
+
 /** Entregas mínimas en 30 días para mostrar el tiempo típico de entrega. */
 export const TYPICAL_MIN_SAMPLES = 10;
 
@@ -294,7 +310,7 @@ export async function getLiveDeliveries(take = 10): Promise<LiveData> {
   // Inicio del día en Colombia (UTC−5, sin horario de verano).
   const bogotaNow = new Date(Date.now() - 5 * 3600_000);
   const todayStart = new Date(Date.UTC(bogotaNow.getUTCFullYear(), bogotaNow.getUTCMonth(), bogotaNow.getUTCDate()) + 5 * 3600_000);
-  const [rows, today, month] = await Promise.all([
+  const [rows, today, month, diamondsTotal] = await Promise.all([
     db.order.findMany({
       where: DELIVERED,
       orderBy: { paidAt: "desc" },
@@ -308,6 +324,7 @@ export async function getLiveDeliveries(take = 10): Promise<LiveData> {
       take: 5000,
       select: { type: true, itemSnapshot: true, paidAt: true, deliveredAt: true },
     }),
+    deliveredDiamondsTotal(),
   ]);
   // Del pago a la entrega; si pasó más de una hora (pago confirmado tarde) no se muestra como tiempo de entrega.
   const secs = (paid: Date | null, done: Date | null) => {
@@ -332,16 +349,12 @@ export async function getLiveDeliveries(take = 10): Promise<LiveData> {
       deliverySec: secs(r.paidAt, r.deliveredAt),
     };
   });
-  const diamonds30d = month.reduce((n, o) => {
-    const s = (o.itemSnapshot ?? {}) as Snap;
-    return n + (s.diamonds ?? 0) + (s.bonusDiamonds ?? 0);
-  }, 0);
   // Tiempo típico de entrega (mediana de los últimos 30 días, sin Evo, que tiene su propio plazo): dato real, no
   // una promesa; las entregas lentas también cuentan. Con pocas entregas no se calcula.
   const times = month.filter((o) => !isEvoStockOrder(o.type, (o.itemSnapshot ?? {}) as Snap)).flatMap((o) => (o.paidAt && o.deliveredAt ? [Math.max(0, Math.round((o.deliveredAt.getTime() - o.paidAt.getTime()) / 1000))] : []));
   const typicalSec = times.length >= TYPICAL_MIN_SAMPLES ? medianSeconds(times) : null;
   // «Entregas hoy»: sin fragmentos ni cajas Evo (salen en el feed, pero no se cuentan).
-  return { items, stats: { today: today.filter((o) => !isEvoStockOrder(o.type, (o.itemSnapshot ?? {}) as Snap)).length, diamonds30d, typicalSec } };
+  return { items, stats: { today: today.filter((o) => !isEvoStockOrder(o.type, (o.itemSnapshot ?? {}) as Snap)).length, diamondsTotal, typicalSec } };
 }
 
 /**

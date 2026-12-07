@@ -12,7 +12,7 @@ const cfg = vi.hoisted(() => {
 });
 
 import { db } from "@/lib/db";
-import { getLiveDeliveries } from "@/server/catalog";
+import { deliveredDiamondsTotal, getLiveDeliveries } from "@/server/catalog";
 
 describe.skipIf(!cfg.enabled)("Entregas en vivo con Armas Evo (base de pruebas)", () => {
   const RUN = `lf${Date.now().toString(36)}`;
@@ -45,6 +45,25 @@ describe.skipIf(!cfg.enabled)("Entregas en vivo con Armas Evo (base de pruebas)"
       [572, false],
     ]);
     expect(live.stats.today - before).toBe(2); // diamantes y tarjeta; los Evo no
+  });
+
+  it("«Diamantes entregados» es el total real: suma diamantes + bonus de todas las recargas entregadas, sin pruebas ni pedidos sin entregar, y no baja con el tiempo", async () => {
+    const before = await deliveredDiamondsTotal();
+    await order(30, { name: "572 diamantes", diamonds: 520, bonusDiamonds: 52 });
+    // Entregada hace 3 meses: sigue contando (antes solo contaban los últimos 30 días).
+    await db.order.update({ where: { id: `${RUN}_30` }, data: { paidAt: new Date(Date.now() - 90 * 86400_000), deliveredAt: new Date(Date.now() - 90 * 86400_000 + 30_000) } });
+    await order(31, { name: "110 diamantes", diamonds: 100, bonusDiamonds: 10 });
+    await order(32, { name: "Tarjeta Semanal", diamonds: 0, bonusDiamonds: 0 });
+    await order(33, { name: "1.166 diamantes", diamonds: 1060, bonusDiamonds: 106 });
+    await db.order.update({ where: { id: `${RUN}_33` }, data: { isTest: true } });
+    await order(34, { name: "2.398 diamantes", diamonds: 2180, bonusDiamonds: 218 });
+    await db.order.update({ where: { id: `${RUN}_34` }, data: { status: "PROCESSING", deliveredAt: null } });
+    expect((await deliveredDiamondsTotal()) - before).toBe(572 + 110);
+    // Coincide con sumar a mano todas las recargas entregadas de la base.
+    const all = await db.order.findMany({ where: { status: "DELIVERED", isTest: false, type: "TOPUP", deliveredAt: { not: null } }, select: { itemSnapshot: true } });
+    const byHand = all.reduce((n, o) => n + (((o.itemSnapshot ?? {}) as { diamonds?: number }).diamonds ?? 0) + (((o.itemSnapshot ?? {}) as { bonusDiamonds?: number }).bonusDiamonds ?? 0), 0);
+    expect(await deliveredDiamondsTotal()).toBe(byHand);
+    expect((await getLiveDeliveries(10)).stats.diamondsTotal).toBe(byHand);
   });
 
   it("con 10 o más entregas en 30 días muestra el tiempo típico de entrega (la mediana, sin Evo)", async () => {
