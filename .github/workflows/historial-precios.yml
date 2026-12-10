@@ -1,0 +1,144 @@
+name: Historial de precios
+
+# Manual y de solo lectura (no cambia nada ni compra nada). Muestra el precio de venta de cada paquete activo y
+# quién lo cambió en los últimos días: el equipo (Panel → Paquetes / Proveedor) o la tienda sola (ganancia mínima,
+# activar catálogo, tarjetas). El repositorio es público: solo precios de venta al público (los mismos que ve
+# cualquiera en la tienda) y fechas; nunca costos, tasa, márgenes, saldo, correos ni llaves.
+on:
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: "Días de historial"
+        required: false
+        default: "30"
+
+jobs:
+  historial:
+    name: Historial de precios
+    runs-on: ubuntu-latest
+    environment:
+      name: produccion
+    steps:
+      - name: Preparar clave SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          for intento in 1 2 3 4 5; do
+            ssh-keyscan -T 10 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null && exit 0
+            sleep 5
+          done
+          echo "ssh-keyscan falló tras 5 intentos"; exit 1
+
+      - name: Revisar
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PATH: ${{ secrets.VPS_PATH }}
+          DIAS: ${{ inputs.dias }}
+        run: |
+          set -euo pipefail
+          case "${DIAS:-30}" in ''|*[!0-9]*) DIAS=30 ;; esac
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST" \
+            "VPS_PATH='$VPS_PATH' DIAS='$DIAS' bash -s" <<'ENDSSH' | sed -E \
+              -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<correo>/g'
+          set -uo pipefail
+          export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+          cd "$VPS_PATH"
+          echo "== versión: commit $(git rev-parse --short HEAD) · hora del servidor: $(date -u '+%Y-%m-%d %H:%M UTC')"
+          cat > /tmp/historial-precios.cjs <<'JS'
+          const { PrismaClient } = require("@prisma/client");
+          const db = new PrismaClient();
+          const DIAS = Math.min(Math.max(Number(process.env.DIAS) || 30, 1), 365);
+          const cop = (n) => (n == null ? "—" : "$" + Number(n).toLocaleString("es-CO"));
+          const fecha = (t) => new Date(t).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+          const total = (p) => (p.diamonds || 0) + (p.bonusDiamonds || 0);
+
+          (async () => {
+            const s = Object.fromEntries((await db.setting.findMany()).map((x) => [x.key, x.value]));
+            const visible = String(s.topupRegions || "latam").split(",").map((x) => x.trim()).filter(Boolean);
+            const usdtCop = Number(s.usdtCop) > 0 ? Number(s.usdtCop) : 3400;
+            const pct = (v) => (Number(v) > 0 && Number(v) < 90 ? Number(v) : 0);
+            const minG = pct(s.minMarginPct), minS = pct(s.minMarginSmallPct);
+            // Mismas reglas que la tienda (src/domain/topup-regions.ts): solo se usan para un ✔ / ⚠, nunca se muestran.
+            const charm = (n) => (n >= 1000 && n % 500 === 0 ? n - 1 : n);
+            const floorOf = (p) => {
+              const m = p.diamonds > 0 && total(p) <= 110 && minS > 0 ? minS : minG;
+              if (p.costCents == null || !(m > 0)) return null;
+              const raw = ((p.costCents / 100) * usdtCop) / (1 - Math.min(m, 90) / 100);
+              return charm(Math.max(1000, Math.ceil((raw + 1) / 500) * 500));
+            };
+            const costCop = (p) => (p.costCents == null ? null : Math.round((p.costCents / 100) * usdtCop));
+
+            const all = await db.diamondPackage.findMany({ select: { id: true, name: true, region: true, diamonds: true, bonusDiamonds: true, price: true, compareAtPrice: true, active: true, available: true, updatedAt: true, costCents: true } });
+            const byId = new Map(all.map((p) => [p.id, p]));
+            const nombre = (p) => `${p.name}${p.bonusDiamonds ? ` (+${p.bonusDiamonds} de bono)` : ""} · ${p.region}`;
+
+            console.log(`== Paquetes activos en las regiones visibles (${visible.join(", ")}): precio de venta al público`);
+            const activos = all.filter((p) => p.active && visible.includes(p.region)).sort((a, b) => a.region.localeCompare(b.region) || a.diamonds - b.diamonds || a.price - b.price);
+            for (const p of activos) {
+              const f = floorOf(p);
+              console.log(`   ${nombre(p)} · ${cop(p.price)}${p.compareAtPrice ? ` (tachado ${cop(p.compareAtPrice)})` : ""}${p.available ? "" : " · NO disponible"}${f != null && p.price < f ? " · ⚠ por debajo de la ganancia mínima" : ""} · última modificación ${fecha(p.updatedAt)}`);
+            }
+
+            // ¿150.000 sirve para el de 5.600? Solo sí / no (sin mostrar costo ni margen).
+            for (const p of activos.filter((x) => x.diamonds === 5600)) {
+              const f = floorOf(p), c = costCop(p);
+              console.log(`== ${nombre(p)} a $150.000: ${c == null ? "costo desconocido" : 150000 > c ? "✔ cubre el costo del proveedor" : "✖ NO cubre el costo del proveedor"} · ${f == null ? "sin ganancia mínima configurada" : 150000 >= f ? "✔ cumple la ganancia mínima (la tienda no lo vuelve a subir)" : "⚠ queda por debajo de la ganancia mínima: la tienda lo volvería a subir sola en la siguiente sincronización (cada 15 min)"}`);
+            }
+
+            const since = new Date(Date.now() - DIAS * 86400e3);
+            const logs = await db.auditLog.findMany({
+              where: { createdAt: { gte: since }, OR: [{ entity: "DiamondPackage" }, { action: { startsWith: "supplier." } }] },
+              orderBy: { createdAt: "asc" },
+              select: { action: true, actorId: true, entityId: true, data: true, createdAt: true },
+            });
+            console.log(`== Cambios de los últimos ${DIAS} días: ${logs.length}`);
+            for (const l of logs) {
+              const quien = l.actorId ? "equipo" : "automático";
+              const d = l.data || {};
+              const pk = l.entityId ? byId.get(l.entityId) : null;
+              const head = `   ${fecha(l.createdAt)} · ${quien} · `;
+              switch (l.action) {
+                case "package.min_margin":
+                  console.log(`${head}ganancia mínima: subió ${(d.changes || []).length} precio(s)`);
+                  for (const c of d.changes || []) console.log(`        ${c.name} · ${c.region}: ${cop(c.from)} → ${cop(c.to)}`);
+                  break;
+                case "package.update":
+                case "package.create":
+                  console.log(`${head}${l.action === "package.create" ? "creó" : "editó"} ${d.name || pk?.name || "paquete"}${d.bonusDiamonds ? ` (+${d.bonusDiamonds})` : ""} · ${d.region || pk?.region || ""}: precio ${cop(d.price)}${d.compareAtPrice ? ` (tachado ${cop(d.compareAtPrice)})` : ""}${d.active === false ? " · inactivo" : ""}`);
+                  break;
+                case "supplier.activate_all":
+                  console.log(`${head}activó el catálogo completo: ${d.created ?? 0} creados, ${d.reactivated ?? 0} reactivados, ${d.deactivated ?? 0} apagados, ${d.repriced ?? 0} con precio nuevo`);
+                  break;
+                case "supplier.rates":
+                  console.log(`${head}guardó ${d.source ? "la tasa del día" : "tasa y márgenes"} en Proveedor (valores ocultos)`);
+                  break;
+                case "supplier.global_cards_latam":
+                case "supplier.cards_copied":
+                  console.log(`${head}${l.action === "supplier.cards_copied" ? "copió tarjetas" : "tarjetas GLOBAL → LATAM"}`);
+                  for (const m of d.moves || d.cards || []) console.log(`        ${m.card} · ${m.action}${m.priceFrom != null || m.priceTo != null ? `: ${cop(m.priceFrom)} → ${cop(m.priceTo)}` : ""}`);
+                  break;
+                case "package.bonus_all":
+                  console.log(`${head}bono a todos: ${d.pct}% en ${d.count} paquete(s)`);
+                  break;
+                case "supplier.sync":
+                  break; // sincronización manual del catálogo: solo costos y existencias
+                default:
+                  console.log(`${head}${l.action}${pk ? ` · ${nombre(pk)}` : ""}`);
+              }
+            }
+            await db.$disconnect();
+          })().catch(async (e) => { console.log("✖ " + String((e && e.message) || e).trim().split("\n").filter(Boolean).pop()); await db.$disconnect(); process.exit(1); });
+          JS
+          NODE_PATH="$PWD/node_modules" node --env-file=.env /tmp/historial-precios.cjs
+          rm -f /tmp/historial-precios.cjs
+          ENDSSH
+
+      - name: Limpiar
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
