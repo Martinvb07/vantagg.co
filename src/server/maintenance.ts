@@ -11,6 +11,7 @@ import { notifyRankingClosed } from "./ranking";
 import { christmasOver } from "@/domain/season";
 import { maintenanceEnd } from "@/domain/maintenance";
 import { audit } from "@/lib/audit";
+import { db } from "@/lib/db";
 
 /**
  * Mantenimiento periódico (lo llama la tarea programada cada 2 min y, si esa tarea se detiene, el vigilante de la
@@ -23,25 +24,48 @@ import { audit } from "@/lib/audit";
  */
 export type MaintenanceResult = Awaited<ReturnType<typeof run>>;
 
-let running: Promise<MaintenanceResult> | null = null;
-const startedAt = Date.now();
-let lastRunAt = 0;
-let lastCronAt = 0;
+type MaintenanceState = { running: Promise<MaintenanceResult> | null; startedAt: number; lastRunAt: number; lastCronAt: number; cronMarkAt: number };
+
+/**
+ * Estado compartido por todo el proceso. Next carga este archivo dos veces en producción: una para la ruta que llama
+ * la tarea programada (/api/cron/maintenance) y otra para el vigilante (arranca desde instrumentation). Con variables
+ * del módulo cada copia tenía las suyas: el vigilante nunca veía las llamadas del cron, creía que estaba detenido,
+ * avisaba al equipo cada hora (falsa alarma) y corría un mantenimiento extra en paralelo.
+ */
+const shared = globalThis as { __vxMaintenance?: MaintenanceState };
+const state: MaintenanceState = (shared.__vxMaintenance ??= { running: null, startedAt: Date.now(), lastRunAt: 0, lastCronAt: 0, cronMarkAt: 0 });
+
+/** Ajuste donde queda la última llamada de la tarea programada (respaldo por si el estado en memoria no se comparte). */
+export const CRON_MARK_KEY = "maintenanceCronAt";
 
 /** Cuándo corrió por última vez (cualquiera) y cuándo la llamó la tarea programada (0 = aún no desde que arrancó). */
 export function maintenanceStatus() {
-  return { startedAt, lastRunAt, lastCronAt };
+  return { startedAt: state.startedAt, lastRunAt: state.lastRunAt, lastCronAt: state.lastCronAt };
+}
+
+/** Última llamada de la tarea programada según la base (0 si no hay). */
+export async function lastCronCallAt(): Promise<number> {
+  const row = await db.setting.findUnique({ where: { key: CRON_MARK_KEY } }).catch(() => null);
+  return Number(row?.value) || 0;
 }
 
 export function runMaintenance(source: "cron" | "vigilante"): Promise<MaintenanceResult> {
-  if (source === "cron") lastCronAt = Date.now();
-  if (!running) {
-    running = run().finally(() => {
-      lastRunAt = Date.now();
-      running = null;
+  if (source === "cron") {
+    const now = Date.now();
+    state.lastCronAt = now;
+    // Una marca en la base como mucho cada minuto (la tarea llama cada 2 min).
+    if (now - state.cronMarkAt >= 60_000) {
+      state.cronMarkAt = now;
+      void db.setting.upsert({ where: { key: CRON_MARK_KEY }, create: { key: CRON_MARK_KEY, value: String(now) }, update: { value: String(now) } }).catch(() => {});
+    }
+  }
+  if (!state.running) {
+    state.running = run().finally(() => {
+      state.lastRunAt = Date.now();
+      state.running = null;
     });
   }
-  return running;
+  return state.running;
 }
 
 /** Apaga la decoración navideña cuando ya terminó la temporada (desde el 1 de enero). Una sola vez: queda en «Normal». */

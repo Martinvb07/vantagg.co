@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { maintenanceStatus, runMaintenance } from "./maintenance";
+import { lastCronCallAt, maintenanceStatus, runMaintenance } from "./maintenance";
 import { addEvent, pollPendingDeliveries, pollPendingPayments } from "./orders";
 import { notifyOrder, notifyStaffOrderAlert, notifyStaffSystemAlert, notifyStaffTokenOverdue } from "./notifications";
 import { isTokenItem } from "@/domain/packs";
@@ -45,7 +45,9 @@ export async function watchdogTick(now = Date.now()) {
     await pollPendingPayments({ sinceMs: 30 * 60_000 }).catch(() => 0);
 
     const st = maintenanceStatus();
-    const lastCron = Math.max(st.lastCronAt, st.startedAt);
+    let lastCron = Math.max(st.lastCronAt, st.startedAt);
+    // Antes de dar por detenida la tarea programada, se confirma con la marca que deja en la base en cada llamada.
+    if (now - lastCron > CRON_STALE_MS) lastCron = Math.max(lastCron, await lastCronCallAt());
     if (now - lastCron > CRON_STALE_MS) {
       if (now - lastSelfRun >= SELF_EVERY_MS) {
         lastSelfRun = now;

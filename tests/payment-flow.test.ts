@@ -909,6 +909,26 @@ describe.skipIf(!cfg.enabled)("Flujo de pago y entrega (base de pruebas)", () =>
     expect(extra.every((u) => u.startsWith("https://open.er-api.com/"))).toBe(true);
     expect(maintenance.maintenanceStatus().lastRunAt).toBeGreaterThan(0);
     expect(fakes.notify.notifyStaffSystemAlert).toHaveBeenCalledWith("cron", expect.stringContaining("mantenimiento"), expect.any(String), expect.any(String));
+    // Next carga el módulo dos veces (la ruta del cron y el vigilante): el estado es uno solo para todo el proceso.
+    vi.resetModules();
+    const otraCopia = await import("@/server/maintenance");
+    expect(otraCopia.maintenanceStatus()).toEqual(maintenance.maintenanceStatus());
+    // La tarea programada sí está llamando (su marca en la base es de hace 1 min): sin falsa alarma ni mantenimiento extra.
+    const later = Date.now() + 9 * 60_000;
+    const mark = String(later - 60_000);
+    await db.setting.upsert({ where: { key: maintenance.CRON_MARK_KEY }, create: { key: maintenance.CRON_MARK_KEY, value: mark }, update: { value: mark } });
+    fakes.notify.notifyStaffSystemAlert.mockClear();
+    const runsBefore = maintenance.maintenanceStatus().lastRunAt;
+    await watchdogTick(later);
+    expect(fakes.notify.notifyStaffSystemAlert).not.toHaveBeenCalled();
+    expect(maintenance.maintenanceStatus().lastRunAt).toBe(runsBefore);
+    // Cada llamada de la tarea programada deja su marca en la base.
+    const t0 = Date.now();
+    const before2 = outbound.length;
+    await maintenance.runMaintenance("cron");
+    expect(outbound.splice(before2).every((u) => u.startsWith("https://open.er-api.com/") || u.startsWith("https://integrations.api.bold.co/"))).toBe(true);
+    await vi.waitFor(async () => expect(await maintenance.lastCronCallAt()).toBeGreaterThanOrEqual(t0));
+    expect(maintenance.maintenanceStatus().lastCronAt).toBeGreaterThanOrEqual(t0);
   });
 
   it("nada salió a internet salvo la API de Bold simulada", () => {
