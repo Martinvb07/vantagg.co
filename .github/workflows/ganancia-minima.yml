@@ -1,0 +1,79 @@
+name: Apagar ganancia mínima
+
+# Apaga la «ganancia mínima» de Panel → Proveedor (general y paquetes chicos = 0): la tienda deja de subir precios
+# sola cuando el proveedor sube su costo. Se puede volver a activar en Panel → Proveedor.
+# Sigue la protección de la entrega: si el costo supera lo que pagó el cliente, la recarga no se compra sola.
+# Modo «revisar» (por defecto) solo muestra el estado. El repositorio es público: no se muestran los valores.
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "revisar o apagar"
+        required: true
+        default: "revisar"
+
+jobs:
+  ganancia:
+    name: Ganancia mínima
+    runs-on: ubuntu-latest
+    environment:
+      name: produccion
+    steps:
+      - name: Preparar clave SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          for intento in 1 2 3 4 5; do
+            ssh-keyscan -T 10 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null && exit 0
+            sleep 5
+          done
+          echo "ssh-keyscan falló tras 5 intentos"; exit 1
+
+      - name: Ganancia mínima
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PATH: ${{ secrets.VPS_PATH }}
+          MODO: ${{ inputs.modo }}
+        run: |
+          set -euo pipefail
+          case "${MODO:-}" in revisar|apagar) ;; *) echo "modo debe ser revisar o apagar"; exit 1 ;; esac
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST" \
+            "VPS_PATH='$VPS_PATH' MODO='$MODO' bash -s" <<'ENDSSH'
+          set -uo pipefail
+          export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+          cd "$VPS_PATH"
+          echo "== versión: commit $(git rev-parse --short HEAD) · modo: $MODO"
+          cat > /tmp/ganancia-minima.cjs <<'JS'
+          const { PrismaClient } = require("@prisma/client");
+          const db = new PrismaClient();
+          const KEYS = ["minMarginPct", "minMarginSmallPct"];
+          const LABEL = { minMarginPct: "general", minMarginSmallPct: "paquetes chicos" };
+          const on = (v) => Number(v) > 0 && Number(v) < 90;
+          const leer = async () => Object.fromEntries((await db.setting.findMany({ where: { key: { in: KEYS } } })).map((x) => [x.key, x.value]));
+          const estado = (s) => KEYS.map((k) => `${LABEL[k]}: ${on(s[k]) ? "ACTIVA" : "apagada"}`).join(" · ");
+          (async () => {
+            const antes = await leer();
+            console.log(`== Ganancia mínima ahora → ${estado(antes)}`);
+            if (process.env.MODO !== "apagar") { console.log("== Modo revisar: no se cambió nada."); return db.$disconnect(); }
+            if (!KEYS.some((k) => on(antes[k]))) { console.log("== Ya estaba apagada: nada que hacer."); return db.$disconnect(); }
+            await db.$transaction([
+              ...KEYS.map((key) => db.setting.upsert({ where: { key }, create: { key, value: "0" }, update: { value: "0" } })),
+              db.auditLog.create({ data: { actorId: null, action: "supplier.min_margin_off", entity: "Setting", data: { before: antes, after: { minMarginPct: "0", minMarginSmallPct: "0" } } } }),
+            ]);
+            console.log(`== Apagada → ${estado(await leer())}. La tienda ya no sube precios sola; se vuelve a activar en Panel → Proveedor.`);
+            await db.$disconnect();
+          })().catch(async (e) => { console.log("✖ " + String((e && e.message) || e).trim().split("\n").filter(Boolean).pop()); await db.$disconnect(); process.exit(1); });
+          JS
+          NODE_PATH="$PWD/node_modules" node --env-file=.env /tmp/ganancia-minima.cjs
+          rm -f /tmp/ganancia-minima.cjs
+          ENDSSH
+
+      - name: Limpiar
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
