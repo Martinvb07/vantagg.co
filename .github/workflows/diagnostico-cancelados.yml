@@ -63,6 +63,16 @@ jobs:
             echo "   última corrida hace $(( ($(date +%s) - $(stat -c %Y logs/mantenimiento-ultimo.json)) / 60 )) min: $(head -c 400 logs/mantenimiento-ultimo.json)"
           fi
           [ -s logs/mantenimiento-errores.log ] && tail -n 3 logs/mantenimiento-errores.log | sed 's/^/   error: /'
+          # Cuándo corrió cron la tarea de esta tienda en las últimas 12 h (solo horas; huecos de más de 4 min).
+          echo "== Servidor: $(uptime | sed 's/.*up/encendido hace/' | cut -c1-120)"
+          huecos=$( { journalctl -u cron --since "-12 hours" -o short-iso --no-pager 2>/dev/null || grep -h CRON /var/log/syslog /var/log/syslog.1 2>/dev/null; } \
+            | grep 'cron-mantenimiento' | grep -oE '^[0-9T:-]{19}|^[A-Z][a-z]{2} +[0-9]+ [0-9:]{8}' || true)
+          if [ -n "$huecos" ]; then
+            printf '%s\n' "$huecos" | node -e 'let t="";process.stdin.on("data",c=>t+=c).on("end",()=>{const y=new Date().getFullYear();const ts=t.trim().split("\n").map(s=>/^\d{4}-/.test(s)?new Date(s.replace("T"," ")+"Z"):new Date(`${s} ${y} UTC`)).filter(d=>!isNaN(d)&&Date.now()-d<12*3600e3).sort((a,b)=>a-b);console.log(`   corridas registradas por cron en 12 h: ${ts.length} (primera ${ts[0]?.toISOString().slice(0,16)} UTC)`);let n=0;for(let i=1;i<ts.length;i++){const g=(ts[i]-ts[i-1])/60000;if(g>4){n++;console.log(`   ✖ hueco de ${Math.round(g)} min: ${ts[i-1].toISOString().slice(0,16)} → ${ts[i].toISOString().slice(0,16)} UTC`)}}if(!n)console.log("   ✔ sin huecos de más de 4 min")})'
+          else
+            echo "   (no pude leer el registro de cron del servidor)"
+          fi
+          pm2 jlist 2>/dev/null | node -e 'let t="";process.stdin.on("data",c=>t+=c).on("end",()=>{try{const p=JSON.parse(t).find(x=>x.name==="vanta");if(p)console.log(`== Tienda (pm2): ${p.pm2_env.status} · encendida desde ${new Date(p.pm2_env.pm_uptime).toISOString().slice(0,16)} UTC · reinicios: ${p.pm2_env.restart_time}`)}catch{}})' || true
 
           # 2) Estado en la base (solo conteos).
           cat > /tmp/diag-cancelados.cjs <<'JS'
@@ -74,6 +84,9 @@ jobs:
             const s = Object.fromEntries((await db.setting.findMany({ where: { key: { in: ["purgeCancelled", "autoRecovery", "maintenanceMode", "emailAutomationsAt", "supplierSyncedAt"] } } })).map((r) => [r.key, r.value]));
             console.log(`== Ajustes: borrar cancelados ${s.purgeCancelled === "true" ? "ACTIVADO" : "✖ APAGADO"} · correo «comprar de nuevo» ${s.autoRecovery === "false" ? "apagado" : "activo"} · mantenimiento de la tienda ${s.maintenanceMode === "true" ? "✖ ACTIVADO (no se envían correos)" : "apagado"}`);
             console.log(`== Señales de que el mantenimiento corre: catálogo sincronizado hace ${ago(s.supplierSyncedAt)} (cada 15 min) · correos automáticos hace ${ago(s.emailAutomationsAt)} (cada 10 min, 8 a. m.–9 p. m.)`);
+            // Avisos «El mantenimiento automático no está corriendo» enviados al equipo (solo fechas, hora UTC).
+            const avisos = await db.emailLog.findMany({ where: { template: "staff_system_cron", createdAt: { gte: new Date(Date.now() - 7 * 24 * H) } }, orderBy: { createdAt: "asc" }, select: { createdAt: true, status: true } });
+            console.log(`== Avisos de mantenimiento detenido en 7 días: ${avisos.length}${avisos.length ? ` → ${avisos.map((a) => `${a.createdAt.toISOString().slice(0, 16)} (${a.status})`).join(", ")}` : ""}`);
             const now = new Date();
             const pending = await db.order.findMany({ where: { status: "PENDING_PAYMENT" }, select: { expiresAt: true, createdAt: true } });
             const stale = pending.filter((o) => o.expiresAt < now);
