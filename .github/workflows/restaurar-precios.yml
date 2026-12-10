@@ -1,0 +1,138 @@
+name: Restaurar precios subidos solos
+
+# Devuelve al precio anterior los paquetes que la tienda subió sola por la «ganancia mínima» (desde la fecha
+# indicada; por defecto, hoy). Modo «revisar» (por defecto): solo muestra qué haría. Modo «aplicar»: lo hace.
+# - Solo toca un paquete si su precio sigue siendo el que puso la tienda (si alguien lo cambió después, no se toca).
+# - No restaura un precio que deje pérdida después del costo del proveedor y la comisión de Bold.
+# - Para que la tienda no los vuelva a subir, baja la ganancia mínima lo justo (nunca la sube).
+# El repositorio es público: solo precios de venta al público y ✔ / ✖; nunca costos, tasa, márgenes ni saldo.
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "revisar o aplicar"
+        required: true
+        default: "revisar"
+      desde:
+        description: "Desde (AAAA-MM-DD, hora Colombia). Vacío = hoy"
+        required: false
+        default: ""
+
+jobs:
+  restaurar:
+    name: Restaurar precios
+    runs-on: ubuntu-latest
+    environment:
+      name: produccion
+    steps:
+      - name: Preparar clave SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          for intento in 1 2 3 4 5; do
+            ssh-keyscan -T 10 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null && exit 0
+            sleep 5
+          done
+          echo "ssh-keyscan falló tras 5 intentos"; exit 1
+
+      - name: Restaurar
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PATH: ${{ secrets.VPS_PATH }}
+          MODO: ${{ inputs.modo }}
+          DESDE: ${{ inputs.desde }}
+        run: |
+          set -euo pipefail
+          case "${MODO:-}" in revisar|aplicar) ;; *) echo "modo debe ser revisar o aplicar"; exit 1 ;; esac
+          case "${DESDE:-}" in ''|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) echo "desde debe ser AAAA-MM-DD"; exit 1 ;; esac
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST" \
+            "VPS_PATH='$VPS_PATH' MODO='$MODO' DESDE='$DESDE' bash -s" <<'ENDSSH' | sed -E \
+              -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<correo>/g'
+          set -uo pipefail
+          export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+          cd "$VPS_PATH"
+          echo "== versión: commit $(git rev-parse --short HEAD) · modo: $MODO"
+          cat > /tmp/restaurar-precios.cjs <<'JS'
+          const { PrismaClient } = require("@prisma/client");
+          const db = new PrismaClient();
+          const APLICAR = process.env.MODO === "aplicar";
+          const cop = (n) => (n == null ? "—" : "$" + Number(n).toLocaleString("es-CO"));
+          const total = (p) => (p.diamonds || 0) + (p.bonusDiamonds || 0);
+          // Medianoche de Colombia (UTC−5) del día pedido o de hoy.
+          const desde = process.env.DESDE ? new Date(process.env.DESDE + "T05:00:00Z") : (() => { const d = new Date(Date.now() - 5 * 3600e3); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 5)); })();
+          // Mismas fórmulas que la tienda (src/domain/topup-regions.ts y cash.ts). Solo se usan para ✔ / ✖.
+          const FEE_PCT = (2.99 / 100) * 1.19, FEE_FIXED = 900 * 1.19;
+          const fee = (p) => (p > 0 ? Math.round(p * FEE_PCT + FEE_FIXED) : 0);
+          const charm = (n) => (n >= 1000 && n % 500 === 0 ? n - 1 : n);
+          const r1 = (x) => Math.round(x * 10) / 10;
+
+          (async () => {
+            const s = Object.fromEntries((await db.setting.findMany()).map((x) => [x.key, x.value]));
+            const usdtCop = Number(s.usdtCop) > 0 ? Number(s.usdtCop) : 3400;
+            const pct = (v) => (Number(v) > 0 && Number(v) < 90 ? Number(v) : 0);
+            const actual = { minMarginPct: pct(s.minMarginPct), minMarginSmallPct: pct(s.minMarginSmallPct) };
+            const keyOf = (p) => (p.diamonds > 0 && total(p) <= 110 && actual.minMarginSmallPct > 0 ? "minMarginSmallPct" : "minMarginPct");
+            const costCop = (c) => Math.round((c / 100) * usdtCop);
+            const floorAt = (c, m) => (m > 0 ? charm(Math.max(1000, Math.ceil((costCop(c) / (1 - Math.min(m, 90) / 100) + 1) / 500) * 500)) : 0);
+
+            const logs = await db.auditLog.findMany({ where: { action: "package.min_margin", createdAt: { gte: desde } }, orderBy: { createdAt: "asc" }, select: { data: true } });
+            const first = new Map(), last = new Map();
+            for (const l of logs) for (const c of (l.data && l.data.changes) || []) { if (!first.has(c.id)) first.set(c.id, c); last.set(c.id, c); }
+            console.log(`== Subidas automáticas desde ${desde.toISOString().slice(0, 16).replace("T", " ")} UTC: ${first.size} paquete(s)`);
+
+            const plan = [];
+            const nuevo = { ...actual };
+            for (const [id, f] of first) {
+              const subido = last.get(id).to, antes = f.from;
+              const p = await db.diamondPackage.findUnique({ where: { id }, select: { id: true, name: true, region: true, diamonds: true, bonusDiamonds: true, price: true, costCents: true, active: true } });
+              const tag = `   ${f.name} · ${f.region}: ${cop(subido)} → ${cop(antes)}`;
+              if (!p || !p.active) { console.log(`${tag} · ya no está activo: no se toca`); continue; }
+              if (p.price === antes) { console.log(`${tag} · ya está en ${cop(antes)}`); continue; }
+              if (p.price !== subido) { console.log(`${tag} · lo cambiaron después (ahora ${cop(p.price)}): no se toca`); continue; }
+              if (p.costCents == null) { console.log(`${tag} · sin costo conocido: no se toca`); continue; }
+              if (antes - costCop(p.costCents) - fee(antes) <= 0) { console.log(`${tag} · ✖ dejaría pérdida (costo + comisión de Bold): no se restaura`); continue; }
+              const k = keyOf(p);
+              let m = actual[k];
+              while (m > 0 && floorAt(p.costCents, m) > antes) m = r1(m - 0.1);
+              nuevo[k] = Math.min(nuevo[k], m);
+              plan.push({ p, antes, subido });
+              console.log(`${tag} · ✔ deja ganancia después del costo y la comisión de Bold`);
+            }
+            const bajar = Object.keys(actual).filter((k) => nuevo[k] < actual[k]);
+            console.log(`== Ganancia mínima: ${bajar.length ? `hay que bajarla lo justo (${bajar.map((k) => (k === "minMarginPct" ? "general" : "paquetes chicos")).join(" y ")}; valores en Panel → Proveedor) para que la tienda no los vuelva a subir` : "no hace falta cambiarla"}`);
+            if (!plan.length) { console.log("== Nada que restaurar."); await db.$disconnect(); return; }
+            if (!APLICAR) { console.log(`== Modo revisar: no se cambió nada. Para hacerlo, correr con modo «aplicar».`); await db.$disconnect(); return; }
+
+            const hechos = [];
+            await db.$transaction(async (tx) => {
+              for (const k of bajar) await tx.setting.upsert({ where: { key: k }, create: { key: k, value: String(nuevo[k]) }, update: { value: String(nuevo[k]) } });
+              for (const x of plan) {
+                const r = await tx.diamondPackage.updateMany({ where: { id: x.p.id, price: x.subido }, data: { price: x.antes } });
+                if (r.count) hechos.push({ id: x.p.id, name: x.p.name, region: x.p.region, from: x.subido, to: x.antes });
+              }
+              await tx.auditLog.create({ data: { actorId: null, action: "package.price_restore", entity: "DiamondPackage", data: { desde: desde.toISOString(), changes: hechos, minMarginBefore: actual, minMarginAfter: nuevo } } });
+            });
+            console.log(`== Aplicado: ${hechos.length} precio(s) restaurados${bajar.length ? " · ganancia mínima ajustada" : ""}`);
+            // Comprobación: con la ganancia mínima nueva la tienda ya no los sube en la próxima sincronización.
+            const s2 = Object.fromEntries((await db.setting.findMany({ where: { key: { in: Object.keys(actual) } } })).map((x) => [x.key, Number(x.value)]));
+            for (const h of hechos) {
+              const p = await db.diamondPackage.findUnique({ where: { id: h.id }, select: { name: true, region: true, diamonds: true, bonusDiamonds: true, price: true, costCents: true } });
+              const m = pct(s2[keyOf(p)]);
+              console.log(`   ${p.name} · ${p.region}: ahora ${cop(p.price)} · ${floorAt(p.costCents, m) <= p.price ? "✔ la tienda ya no lo vuelve a subir" : "⚠ la tienda lo volvería a subir"}`);
+            }
+            await db.$disconnect();
+          })().catch(async (e) => { console.log("✖ " + String((e && e.message) || e).trim().split("\n").filter(Boolean).pop()); await db.$disconnect(); process.exit(1); });
+          JS
+          NODE_PATH="$PWD/node_modules" node --env-file=.env /tmp/restaurar-precios.cjs
+          rm -f /tmp/restaurar-precios.cjs
+          ENDSSH
+
+      - name: Limpiar
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
