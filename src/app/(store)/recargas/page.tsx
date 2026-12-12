@@ -10,6 +10,8 @@ import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { formatMoney } from "@/lib/money";
 import { getPackages, getTopupRegions, mainTopupRegion } from "@/server/catalog";
+import { getDeliveryDelay } from "@/server/delivery-delay";
+import { delayCopy, NO_DELAY } from "@/domain/delivery-delay";
 import { publicPaymentOptions } from "@/server/integrations/payments";
 import { activeTopUpProvider } from "@/server/integrations/topup";
 import { getSettings } from "@/server/settings";
@@ -53,6 +55,8 @@ export default async function RecargasPage({ searchParams }: { searchParams: Pro
   const payments = publicPaymentOptions();
   const topup = activeTopUpProvider();
   const paused = maintenanceNotice(settings);
+  // Retrasos generales en las entregas ahora mismo: aviso en el pago (se prende y se apaga solo).
+  const delay = await getDeliveryDelay().catch(() => NO_DELAY);
   // «Desde $X» y datos para buscadores: diamantes de la región principal (las tarjetas y pases van aparte).
   const prices = packages.filter((p) => p.available && p.region === mainRegion && !p.pass).map((p) => p.quote.price);
 
@@ -143,7 +147,7 @@ export default async function RecargasPage({ searchParams }: { searchParams: Pro
             {packages.length === 0 ? (
               <EmptyState title="No hay paquetes disponibles" description="El catálogo de recargas se está actualizando. Intenta más tarde." />
             ) : (
-              <TopUpCheckout packages={packages} regions={regions} initialRegion={initialRegion} payments={payments} topupEnabled={!!topup && !paused} pausedNotice={paused} askMarketing={!profile?.marketingOptIn} initialSlug={paquete} initialPlayerId={(id ?? savedId ?? undefined)?.slice(0, 12)} defaultEmail={user?.email} methods={methods} />
+              <TopUpCheckout packages={packages} regions={regions} initialRegion={initialRegion} payments={payments} topupEnabled={!!topup && !paused} pausedNotice={paused} delayNotice={delay.active ? delayCopy(delay).checkout : null} askMarketing={!profile?.marketingOptIn} initialSlug={paquete} initialPlayerId={(id ?? savedId ?? undefined)?.slice(0, 12)} defaultEmail={user?.email} methods={methods} />
             )}
           </div>
         </div>

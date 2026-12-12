@@ -27,6 +27,8 @@ import { rankingStandingForOrder } from "@/server/ranking";
 import { TopStanding } from "@/components/store/top-standing";
 import { ReviewForm } from "@/components/reviews/review-form";
 import { parseRating } from "@/domain/reviews";
+import { delayCopy, NO_DELAY } from "@/domain/delivery-delay";
+import { getDeliveryDelay } from "@/server/delivery-delay";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Estado del pedido", robots: { index: false, follow: false } };
@@ -83,6 +85,9 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const pass = isTopup && order.item.diamonds === 0 ? passKindOf(order.item.name) : null;
   // Fragmentos y cajas Evo: plazo de entrega propio (hasta 24 horas).
   const deliveryTime = isTokenKind(pass) ? TOKEN_DELIVERY_TIME : DELIVERY_TIME;
+  // Retrasos generales en las entregas (no aplica a fragmentos y cajas Evo, que tienen su plazo de 24 h).
+  const waitingTopup = order.type === "TOPUP" && (order.status === "PAID" || order.status === "PROCESSING") && !isTokenKind(pass);
+  const delay = waitingTopup ? await getDeliveryDelay().catch(() => NO_DELAY) : NO_DELAY;
   const title = pass
     ? PASS_INFO[pass].title
     : isTopup
@@ -181,9 +186,15 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                     ? deliveryTime.delayed
                     : ORDER_STATUS_META[order.status].customer}
             </p>
-            {order.type === "TOPUP" && (order.status === "PAID" || order.status === "PROCESSING") && (
-              <p className="mt-1.5 text-[13px] text-fg-muted">{deliveryTime.processing}</p>
-            )}
+            {order.type === "TOPUP" && (order.status === "PAID" || order.status === "PROCESSING") &&
+              (delay.active ? (
+                <p className="mt-2 flex items-start gap-2 rounded-[10px] bg-warn-400/10 px-3 py-2.5 text-[13px] leading-relaxed text-fg ring-1 ring-warn-400/25">
+                  <Clock className="mt-0.5 size-4 shrink-0 text-warn-400" />
+                  <span>{delayCopy(delay).processing}</span>
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[13px] text-fg-muted">{deliveryTime.processing}</p>
+              ))}
             {order.status === "DELIVERED" && order.simulatedDelivery && <p className="mt-1.5 text-[13px] text-warn-400">Entrega simulada por el proveedor de prueba: no se enviaron diamantes reales.</p>}
             {order.status === "DELIVERED" && order.type === "TOPUP" && !order.simulatedDelivery && <p className="mt-1.5 text-[13px] text-fg-muted">Abre Free Fire y revisa tu saldo de diamantes.</p>}
             {/* Recargar de nuevo: mismo paquete y mismo ID, listo para pagar */}

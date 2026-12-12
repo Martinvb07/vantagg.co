@@ -27,6 +27,8 @@ import {
 import { staffTokenOverdueEmail, tokenOrderEmail, tokenTemplateName } from "./email-templates-tokens";
 import { TOKEN_DELIVERY_MAX_MS } from "@/domain/delivery-time";
 import { isTokenItem } from "@/domain/packs";
+import { delayCopy } from "@/domain/delivery-delay";
+import { getDeliveryDelay } from "./delivery-delay";
 import { getSettings } from "./settings";
 import { adminEntryUrl } from "./admin-gate";
 import { deliverable, describeDevice } from "@/lib/email-utils";
@@ -161,6 +163,11 @@ export async function notifyOrder(orderId: string, template: NotificationTemplat
     isPass: order.type === "TOPUP" && (order.itemSnapshot as { diamonds?: number }).diamonds === 0,
     buyAgainUrl: extra.buyAgainUrl,
     refundRequested: order.status === "REFUND_REQUESTED",
+    // Retrasos generales en este momento: el correo de pago confirmado lo dice (diamantes, tarjetas y pases).
+    delayNote:
+      template === "payment_confirmed" && order.type === "TOPUP" && !tokenTemplate && !prize
+        ? await getDeliveryDelay().then((d) => (d.active ? delayCopy(d).processing : undefined), () => undefined)
+        : undefined,
   };
   const brand = await getBrand();
   const email = tokenTemplate ? tokenOrderEmail(brand, tokenTemplate, data) : orderEmail(brand, template, data);

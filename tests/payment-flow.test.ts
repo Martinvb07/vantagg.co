@@ -899,7 +899,7 @@ describe.skipIf(!cfg.enabled)("Flujo de pago y entrega (base de pruebas)", () =>
     expect(await db.orderEvent.count({ where: { orderId: order.id, type: "DELIVERY_ISSUE", public: true } })).toBe(1);
     await watchdogTick(Date.now() + 4 * 61_000);
     expect(await db.orderEvent.count({ where: { orderId: order.id, type: "DELIVERY_ISSUE", public: true } })).toBe(1);
-    expect(fakes.notify.notifyStaffSystemAlert).not.toHaveBeenCalled();
+    expect(fakes.notify.notifyStaffSystemAlert).not.toHaveBeenCalledWith("cron", expect.anything(), expect.anything(), expect.anything());
     // 7 min sin que la tarea programada llame: la tienda corre el mantenimiento por su cuenta y avisa.
     const maintenance = await import("@/server/maintenance");
     const before = outbound.length;
@@ -920,8 +920,21 @@ describe.skipIf(!cfg.enabled)("Flujo de pago y entrega (base de pruebas)", () =>
     fakes.notify.notifyStaffSystemAlert.mockClear();
     const runsBefore = maintenance.maintenanceStatus().lastRunAt;
     await watchdogTick(later);
-    expect(fakes.notify.notifyStaffSystemAlert).not.toHaveBeenCalled();
+    expect(fakes.notify.notifyStaffSystemAlert).not.toHaveBeenCalledWith("cron", expect.anything(), expect.anything(), expect.anything());
     expect(maintenance.maintenanceStatus().lastRunAt).toBe(runsBefore);
+    // Retrasos generales: dos recargas pagadas hace 9 min sin entregar → aviso al equipo, uno solo por episodio.
+    const t2 = later + 2 * 61_000;
+    for (let i = 0; i < 2; i++) {
+      const x = await makeOrder();
+      const at = new Date(t2 - 9 * 60_000);
+      await db.order.update({ where: { id: x.order.id }, data: { status: "PROCESSING", paidAt: at } });
+      await db.orderEvent.create({ data: { orderId: x.order.id, type: "PAYMENT_CONFIRMED", message: "La pasarela confirmó el pago.", actor: "POLL:bold", createdAt: at } });
+    }
+    await watchdogTick(t2);
+    await watchdogTick(t2 + 61_000);
+    const retrasos = (fakes.notify.notifyStaffSystemAlert.mock.calls as unknown as string[][]).filter((c) => c[0] === "retrasos");
+    expect(retrasos).toHaveLength(1);
+    expect(String(retrasos[0][2])).toMatch(/aviso en el pago, en la página del pedido y en el correo/);
     // Cada llamada de la tarea programada deja su marca en la base.
     const t0 = Date.now();
     const before2 = outbound.length;

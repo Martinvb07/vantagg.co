@@ -293,7 +293,7 @@ export function passwordChangedEmail(b: Brand, p: { when: string; how: "reset" |
 
 export type OrderTemplate = "order_created" | "payment_reminder" | "payment_confirmed" | "delivered" | "delivery_failed" | "refunded" | "cancelled" | "order_recovery" | "delay_apology" | "ranking_prize";
 /** expiresAt: hora límite para pagar, ya en texto (ej. «3:45 p. m.»). buyAgainUrl: «comprar de nuevo» (pedido vencido). */
-export type OrderEmailData = { number: string; type: "TOPUP" | "ACCOUNT"; item: string; total: string; playerId?: string | null; link: string; isTest: boolean; expiresAt?: string; /** Tarjeta o pase (no diamantes). */ isPass?: boolean; buyAgainUrl?: string; /** El pago se confirmó tarde por una falla de la tienda: se pide perdón por la demora. */ late?: boolean; /** Premio del Top 3 del mes (p. ej. «puesto #1 del Top 3 de noviembre»): pedido sin cobro. */ prize?: string; /** Tokens Evo: pasó el plazo y quedó registrada la solicitud de reembolso (la aprueba el equipo). */ refundRequested?: boolean };
+export type OrderEmailData = { number: string; type: "TOPUP" | "ACCOUNT"; item: string; total: string; playerId?: string | null; link: string; isTest: boolean; expiresAt?: string; /** Tarjeta o pase (no diamantes). */ isPass?: boolean; buyAgainUrl?: string; /** El pago se confirmó tarde por una falla de la tienda: se pide perdón por la demora. */ late?: boolean; /** Premio del Top 3 del mes (p. ej. «puesto #1 del Top 3 de noviembre»): pedido sin cobro. */ prize?: string; /** Tokens Evo: pasó el plazo y quedó registrada la solicitud de reembolso (la aprueba el equipo). */ refundRequested?: boolean; /** Hay retrasos generales en las entregas: texto del aviso para el correo de pago confirmado. */ delayNote?: string };
 
 export function orderEmail(b: Brand, t: OrderTemplate, o: OrderEmailData): Email {
   const account = o.type === "ACCOUNT";
@@ -329,7 +329,7 @@ export function orderEmail(b: Brand, t: OrderTemplate, o: OrderEmailData): Email
       subject: `Pago confirmado · ${o.number}`,
       block: account
         ? { badge: "Pago confirmado", tone: "success", steps: steps(2), title: "¡Pago confirmado! La cuenta ya es tuya", intro: sorry + "Te entregamos los datos de acceso por el chat de tu pedido. Te avisamos por correo cuando te escribamos.", preheader: "Abre el chat de entrega de tu cuenta", cta: chat, note: test }
-        : { badge: "Pago confirmado", tone: "success", steps: steps(2), title: "¡Pago confirmado!", intro: `${sorry}${o.isPass ? `Estamos activando tu ${o.item} en tu ID.` : "Estamos enviando los diamantes a tu ID."} ${DELIVERY_TIME.processing}`, preheader: o.isPass ? "Estamos activando tu compra" : "Estamos enviando tus diamantes", cta: view, note: test },
+        : { badge: "Pago confirmado", tone: "success", steps: steps(2), title: "¡Pago confirmado!", intro: `${sorry}${o.isPass ? `Estamos activando tu ${o.item} en tu ID.` : "Estamos enviando los diamantes a tu ID."} ${o.delayNote ?? DELIVERY_TIME.processing}`, preheader: o.isPass ? "Estamos activando tu compra" : "Estamos enviando tus diamantes", cta: view, note: test },
     },
     delivered: {
       subject: account ? `Entrega completada · ${o.number}` : o.isPass ? `¡Tu compra llegó! · ${o.number}` : `¡Tus diamantes llegaron! · ${o.number}`,

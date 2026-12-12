@@ -34,6 +34,8 @@ type Props = {
   topupEnabled: boolean;
   /** Aviso de mantenimiento: la tienda se ve, pero no vende. */
   pausedNotice?: string | null;
+  /** Retrasos generales en las entregas ahora mismo (texto del aviso); no aplica a fragmentos y cajas Evo. */
+  delayNotice?: string | null;
   /** Mostrar la casilla «Avísame de ofertas» (no a quien ya las aceptó en su cuenta). */
   askMarketing?: boolean;
   initialSlug?: string;
@@ -120,7 +122,7 @@ function PackageOption({ p, selected, onSelect }: { p: PackageView; selected: bo
   );
 }
 
-export function TopUpCheckout({ packages: allPackages, regions, initialRegion, payments, topupEnabled, pausedNotice, askMarketing = true, initialSlug, initialPlayerId, defaultEmail, methods }: Props) {
+export function TopUpCheckout({ packages: allPackages, regions, initialRegion, payments, topupEnabled, pausedNotice, delayNotice, askMarketing = true, initialSlug, initialPlayerId, defaultEmail, methods }: Props) {
   const router = useRouter();
   const initial = allPackages.find((p) => p.slug === initialSlug && p.available) ?? null;
   const [region, setRegion] = useState(initial?.region ?? initialRegion);
@@ -587,10 +589,17 @@ export function TopUpCheckout({ packages: allPackages, regions, initialRegion, p
               </Alert>
             )}
 
-            <p className="mt-4 flex items-start gap-2 rounded-[10px] bg-white/[0.04] px-3 py-2.5 text-[12.5px] leading-relaxed text-fg-muted ring-1 ring-white/[0.06]">
-              <Clock className="mt-0.5 size-4 shrink-0 text-volt-300" />
-              <span>{isTokenKind(pkg?.pass) ? TOKEN_DELIVERY_TIME.checkout : DELIVERY_TIME.checkout}</span>
-            </p>
+            {delayNotice && !isTokenKind(pkg?.pass) ? (
+              <p className="mt-4 flex items-start gap-2 rounded-[10px] bg-warn-400/10 px-3 py-2.5 text-[12.5px] leading-relaxed text-fg ring-1 ring-warn-400/25">
+                <Clock className="mt-0.5 size-4 shrink-0 text-warn-400" />
+                <span>{delayNotice}</span>
+              </p>
+            ) : (
+              <p className="mt-4 flex items-start gap-2 rounded-[10px] bg-white/[0.04] px-3 py-2.5 text-[12.5px] leading-relaxed text-fg-muted ring-1 ring-white/[0.06]">
+                <Clock className="mt-0.5 size-4 shrink-0 text-volt-300" />
+                <span>{isTokenKind(pkg?.pass) ? TOKEN_DELIVERY_TIME.checkout : DELIVERY_TIME.checkout}</span>
+              </p>
+            )}
 
             <Button type="button" size="lg" className="mt-4 h-12 w-full text-[15px]" onClick={submit} disabled={!ready} loading={submitting}>
               <Lock className="size-4" />

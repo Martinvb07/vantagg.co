@@ -6,6 +6,8 @@ import { notifyOrder, notifyStaffOrderAlert, notifyStaffSystemAlert, notifyStaff
 import { isTokenItem } from "@/domain/packs";
 import { TOKEN_DELIVERY_MAX, TOKEN_DELIVERY_MAX_MS } from "@/domain/delivery-time";
 import { enabledPaymentProviders } from "./integrations/payments";
+import { refreshDeliveryDelay } from "./delivery-delay";
+import { etaLabel } from "@/domain/delivery-delay";
 
 /**
  * Vigilante de la tienda: corre dentro del servidor (no depende de la tarea programada ni de los avisos de la pasarela).
@@ -16,6 +18,8 @@ import { enabledPaymentProviders } from "./integrations/payments";
  *     «Reembolso solicitado» (lo aprueba el equipo) y se avisa una vez al equipo y al cliente.
  *     Las entregas en curso se consultan al proveedor cada 30 s (se completan sin esperar el mantenimiento).
  *  4. Cada 10 min comprueba que la tienda pueda consultar a la pasarela; si falla dos veces seguidas, avisa.
+ *  5. Cada minuto revisa si hay retrasos generales en las entregas (prende o apaga el aviso para los clientes) y avisa
+ *     al equipo una vez cuando se prende.
  */
 const TICK_MS = 20_000;
 const CRON_STALE_MS = 6 * 60_000;
@@ -28,6 +32,7 @@ let lastSelfRun = 0;
 let lastStuckCheck = 0;
 let lastDeliveryPoll = 0;
 let lastGatewayCheck = 0;
+let delayAlertedFor: number | null = null;
 const gatewayFailures = new Map<string, number>();
 
 export function startWatchdog() {
@@ -70,6 +75,7 @@ export async function watchdogTick(now = Date.now()) {
     if (now - lastStuckCheck >= 60_000) {
       lastStuckCheck = now;
       await alertStuckPaid(now);
+      await alertDeliveryDelay(now);
     }
 
     if (now - lastGatewayCheck >= GATEWAY_EVERY_MS) {
@@ -113,6 +119,20 @@ async function alertStuckPaid(now: number) {
     }
     await notifyOrder(o.id, "delivery_failed").catch(() => {});
   }
+}
+
+/** Retrasos generales (ver src/domain/delivery-delay.ts): el aviso a los clientes es automático; al equipo, uno por episodio. */
+async function alertDeliveryDelay(now: number) {
+  const d = await refreshDeliveryDelay(now);
+  if (!d.active || d.since == null || d.since === delayAlertedFor) return;
+  delayAlertedFor = d.since;
+  const eta = etaLabel(d.etaMin);
+  await notifyStaffSystemAlert(
+    "retrasos",
+    "Se prendió el aviso de retrasos para los clientes",
+    `${d.slowCount} recarga(s) pagada(s) llevan más de 8 min sin entregarse${eta ? ` y las entregas de la última hora están tardando ${eta}` : ""}. La tienda ya muestra un aviso en el pago, en la página del pedido y en el correo de pago confirmado («las entregas van más lentas de lo normal, tu pago está seguro»). Se quita solo cuando todo se normaliza.`,
+    "Revisa el saldo y el estado de las entregas en el proveedor; si hace falta, usa «Reintentar entrega» en los pedidos.",
+  ).catch(() => {});
 }
 
 /**
