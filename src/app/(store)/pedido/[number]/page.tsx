@@ -117,8 +117,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       )}
 
       {/* Cabecera del pedido */}
-      <div className="flex flex-col gap-4 rounded-[18px] bg-ink-850 p-4 ring-1 ring-white/[0.08] sm:flex-row sm:items-center sm:p-5">
-        <div className="relative size-16 shrink-0 overflow-hidden rounded-[12px] sm:size-[72px]">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 rounded-[18px] bg-ink-850 p-4 ring-1 ring-white/[0.08] sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-5 sm:p-5">
+        <div className="relative size-[68px] shrink-0 overflow-hidden rounded-[14px] ring-1 ring-white/10 sm:size-[76px]">
           {isTopup ? (
             <PackCover p={{ diamonds: order.item.diamonds!, bonusDiamonds: order.item.bonusDiamonds ?? 0, pass }} />
           ) : order.image ? (
@@ -127,8 +127,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             <AccountPlaceholder />
           )}
         </div>
-        <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-center gap-2 text-[17px] font-bold">
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[16px] font-bold leading-snug sm:text-[17px]">
             {order.productHref ? (
               <Link href={order.productHref} className="hover:text-volt-300">
                 {title}
@@ -148,12 +148,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               "Cuenta Free Fire"
             )}
           </p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[13px] font-semibold tracking-wider">{order.number}</span>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[12.5px] font-semibold tracking-wider sm:text-[13px]">{order.number}</span>
             <CopyButton value={order.number} label="Copiar" />
           </div>
         </div>
-        <div className="flex items-end justify-between gap-4 border-t border-white/[0.06] pt-3 sm:block sm:border-0 sm:pt-0 sm:text-right">
+        <div className="col-span-2 flex items-end justify-between gap-4 border-t border-white/[0.06] pt-3 sm:col-span-1 sm:block sm:border-0 sm:pt-0 sm:text-right">
           <p className="text-[12px] text-fg-subtle">Total</p>
           {order.charge ? (
             <>
@@ -168,16 +168,22 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
 
       {/* Estado */}
       <section className="mt-4 rounded-[18px] bg-ink-850 p-5 ring-1 ring-white/[0.08] sm:p-6" aria-live="polite">
-        <div className="flex items-start gap-4">
-          <span className={cn("grid size-12 shrink-0 place-items-center rounded-2xl ring-1", hero.tone)}>
-            <HeroIcon className={cn("size-6", order.status === "PROCESSING" && "motion-safe:animate-spin [animation-duration:3s]")} />
+        <div className="flex items-center gap-3.5 sm:gap-4">
+          <span className={cn("grid size-11 shrink-0 place-items-center rounded-2xl ring-1 sm:size-12", hero.tone)}>
+            <HeroIcon className={cn("size-[22px] sm:size-6", order.status === "PROCESSING" && "motion-safe:animate-spin [animation-duration:3s]")} />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h1 className="text-[21px] font-bold tracking-tight">{declined ? "Tu pago no fue aprobado" : hero.title}</h1>
-              <AutoRefresh active={live} />
-            </div>
-            <p className="mt-1 text-[14px] leading-relaxed text-fg-muted">
+            <h1 className="text-[19px] font-bold leading-tight tracking-tight text-balance sm:text-[21px]">{declined ? "Tu pago no fue aprobado" : hero.title}</h1>
+            {live && (
+              <div className="mt-1">
+                <AutoRefresh active={live} />
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="mt-3 sm:pl-16">
+          <div>
+            <p className="text-[14px] leading-relaxed text-fg-muted">
               {declined
                 ? "No se hizo ningún cobro. Puedes intentarlo de nuevo con otro medio de pago."
                 : from === "pago" && order.status === "PENDING_PAYMENT"
@@ -201,7 +207,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             {order.type === "TOPUP" && order.productHref && ["DELIVERED", "CANCELLED", "REFUNDED"].includes(order.status) && (
               <Link
                 href={`${order.productHref}${order.playerId ? `&id=${order.playerId}` : ""}`}
-                className="mt-3 inline-flex h-10 items-center gap-2 rounded-full bg-volt-400 px-4 text-[13.5px] font-semibold text-volt-ink transition-colors hover:bg-volt-300"
+                className="mt-3 inline-flex h-11 items-center gap-2 rounded-full bg-volt-400 px-5 text-[14px] font-semibold text-volt-ink transition-colors hover:bg-volt-300"
               >
                 <RotateCcw className="size-4" /> Recargar de nuevo
               </Link>
@@ -213,8 +219,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           </div>
         </div>
 
-        <div className="mt-6">
-          <OrderTimeline status={order.status} />
+        <div className="mt-5 border-t border-white/[0.06] pt-5 sm:mt-6 sm:pt-6">
+          <OrderTimeline status={order.status} createdAt={order.createdAt} paidAt={order.paidAt} deliveredAt={order.deliveredAt} />
         </div>
 
         {canPay && (
@@ -251,11 +257,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           <h2 id="historial" className="text-[15px] font-bold">
             Historial del pedido
           </h2>
-          <ol className="mt-4 space-y-4">
-            {[...order.events].reverse().map((e, i) => (
-              <li key={e.id} className="flex gap-3">
-                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", i === 0 ? "bg-volt-400 ring-4 ring-volt-400/15" : "bg-white/25")} aria-hidden />
-                <div>
+          <ol className="mt-4">
+            {[...order.events].reverse().map((e, i, all) => (
+              <li key={e.id} className={cn("relative flex gap-3", i < all.length - 1 && "pb-4")}>
+                {i < all.length - 1 && <span aria-hidden className="absolute bottom-0 left-[3.5px] top-4 w-px bg-white/10" />}
+                <span className={cn("relative mt-1.5 size-2 shrink-0 rounded-full", i === 0 ? "bg-volt-400 ring-4 ring-volt-400/15" : "bg-white/25")} aria-hidden />
+                <div className="min-w-0">
                   <p className={cn("text-[13.5px]", i === 0 ? "text-fg" : "text-fg-muted")}>{e.message}</p>
                   <time className="text-[11.5px] text-fg-subtle">{formatDate(e.createdAt)}</time>
                 </div>
@@ -284,11 +291,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             <p className="mt-1 text-[13px] text-fg-muted">Ten a mano el número {order.number}.</p>
             <div className="mt-3 grid gap-2">
               {wa && (
-                <a href={wa} target="_blank" rel="noopener noreferrer" className="flex h-10 items-center justify-center gap-2 rounded-lg bg-green-500/12 text-[13.5px] font-semibold text-green-400 ring-1 ring-green-500/25 hover:ring-green-500/50">
+                <a href={wa} target="_blank" rel="noopener noreferrer" className="flex h-11 items-center justify-center gap-2 rounded-xl bg-green-500/12 text-[13.5px] font-semibold text-green-400 ring-1 ring-green-500/25 hover:ring-green-500/50">
                   <MessageCircle className="size-4" /> Escribir por WhatsApp
                 </a>
               )}
-              <Link href={`/ayuda?pedido=${order.number}${order.status === "DELIVERY_FAILED" || order.status === "REFUND_REQUESTED" ? "&tema=reembolso" : ""}#contacto`} className="flex h-10 items-center justify-center rounded-lg bg-white/[0.06] text-[13.5px] font-medium hover:bg-white/10">
+              <Link href={`/ayuda?pedido=${order.number}${order.status === "DELIVERY_FAILED" || order.status === "REFUND_REQUESTED" ? "&tema=reembolso" : ""}#contacto`} className="flex h-11 items-center justify-center rounded-xl bg-white/[0.06] text-[13.5px] font-medium hover:bg-white/10">
                 Abrir solicitud de soporte
               </Link>
             </div>

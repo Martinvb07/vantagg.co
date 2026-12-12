@@ -58,6 +58,7 @@
   --animate-pop-in: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   --animate-pop-out: pop-out 0.14s ease-in both;
   --animate-feed-in: feed-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-track-run: track-run 1.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 
   @keyframes fade-up {
     from { opacity: 0; transform: translateY(8px); }
@@ -94,6 +95,11 @@
   @keyframes fade-in {
     from { opacity: 0; }
     to { opacity: 1; }
+  }
+  /* Luz que recorre el tramo en curso de la barra de progreso del pedido */
+  @keyframes track-run {
+    from { background-position: -90% 0; }
+    to { background-position: 190% 0; }
   }
   @keyframes feed-in {
     from { transform: translateX(48px); opacity: 0; }
