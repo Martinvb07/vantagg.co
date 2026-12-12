@@ -35,6 +35,17 @@ export const EVENT_BANNERS: EventBanner[] = [
     from: "2026-11-17",
     to: "2026-11-23",
   },
+  // Vuelven los pantalones Angelicales en la Torre de Tokens (agenda oficial de Free Fire Latinoamérica: sábado 12 de
+  // diciembre de 2026), arte oficial que envió el dueño. No se sabe aún cuándo termina: se deja una semana y se ajusta.
+  {
+    id: "angelicales",
+    title: "Vuelven los pantalones Angelicales a Free Fire en la Torre de Tokens: recarga tus diamantes",
+    imageUrl: "/promo/eventos/angelicales.svg",
+    imageMobileUrl: "/promo/eventos/m/angelicales.svg",
+    href: "/recargas",
+    from: "2026-12-12",
+    to: "2026-12-18",
+  },
   // Colaboración Free Fire × Ben 10 (conjunto Ben Tennyson), 4 de diciembre de 2026: arte oficial del juego que envió el
   // dueño. No se sabe aún cuándo termina: se deja hasta el 20 de diciembre y se ajusta si cambia.
   {

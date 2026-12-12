@@ -823,7 +823,9 @@ const EVENT_ART = (name) => `data:image/webp;base64,${readFileSync(join(dirname(
 function svgEvent(w, h, art, box, fade, body) {
   const stars = `<g fill="#fff">${Array.from({ length: Math.round(w / 45) }, (_, i) => `<circle cx="${(i * 337 + 41) % w}" cy="${(i * 211 + 17) % h}" r="${[1, 1.6, 2.2][i % 3]}" opacity="${(0.3 + (i % 4) * 0.15).toFixed(2)}"/>`).join("")}</g>`;
   const fadeGrad =
-    fade === "left" || fade === "left-short"
+    fade === "none" // el arte ya trae su propio fundido (transparencia en el webp)
+      ? `<linearGradient id="fade"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff"/></linearGradient>`
+      : fade === "left" || fade === "left-short"
       ? `<linearGradient id="fade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="${fade === "left" ? ".28" : ".1"}" stop-color="#fff"/></linearGradient>`
       : `<linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset=".72" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
@@ -847,11 +849,11 @@ ${body}${XMAS ? `\n${xmasFront(w, h, { ground: false })}` : ""}
 function eventBanners() {
   const desk = { x: 560, y: 0, w: 1040, h: 480 };
   const mob = { x: 0, y: 0, w: 800, h: 340 };
-  const deskText = (l1, l2) => `${tag(96, 64, "NUEVO EN FREE FIRE", 22, LIME)}
+  const deskText = (l1, l2, label = "NUEVO EN FREE FIRE") => `${tag(96, 64, label, 22, LIME)}
 ${heading(90, 172, [[l1, "w", 60], [l2, "l", 70]])}
 ${sub(96, 304, "Recarga tus diamantes · directo a tu ID", 24)}
 ${cta(94, 336, "RECARGAR  →", 22)}`;
-  const mobText = (l1, l2) => `${tag(46, 350, "NUEVO EN FREE FIRE", 18, LIME)}
+  const mobText = (l1, l2, label = "NUEVO EN FREE FIRE") => `${tag(46, 350, label, 18, LIME)}
 ${heading(40, 432, [[l1, "w", 44], [l2, "l", 60]])}
 ${sub(46, 524, "Recarga tus diamantes · directo a tu ID", 20)}
 ${cta(44, 540, "RECARGAR  →", 17)}`;
@@ -865,6 +867,11 @@ ${cta(44, 540, "RECARGAR  →", 17)}`;
   // El arte completo trae su etiqueta «1 CONJUNTO, 3 FORMAS» a la izquierda: se funde poco para que se lea entera.
   add("eventos/ben-10.svg", svgEvent(HERO.w, HERO.h, "ben10-d", desk, "left-short", deskText("¡YA LLEGÓ", "BEN 10!")));
   add("eventos/m/ben-10.svg", svgEvent(MOB.w, MOB.h, "ben10-m", mob, "bottom", mobText("¡YA LLEGÓ", "BEN 10!")));
+  // Vuelven los pantalones Angelicales en la Torre de Tokens (agenda de Free Fire Latinoamérica, sábado 12 de diciembre
+  // de 2026). Arte oficial que envió el dueño, sin «¿Qué hay de nuevo?», «Desliza» ni la etiqueta «Sáb.»; ya viene
+  // fundido con el fondo (scripts/eventos/angelicales-*.webp con transparencia) y conserva su etiqueta «Torre de Tokens».
+  add("eventos/angelicales.svg", svgEvent(HERO.w, HERO.h, "angelicales-d", desk, "none", deskText("¡VUELVEN LOS", "ANGELICALES!", "POR TIEMPO LIMITADO")));
+  add("eventos/m/angelicales.svg", svgEvent(MOB.w, MOB.h, "angelicales-m", mob, "none", mobText("¡VUELVEN LOS", "ANGELICALES!", "POR TIEMPO LIMITADO")));
 }
 
 eventBanners();
