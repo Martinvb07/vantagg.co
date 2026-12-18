@@ -35,6 +35,17 @@ export const EVENT_BANNERS: EventBanner[] = [
     from: "2026-11-17",
     to: "2026-11-23",
   },
+  // Nuevos trajes en la Ruleta de Tokens (agenda oficial de Free Fire Latinoamérica: viernes 18 de diciembre de 2026),
+  // arte oficial que envió el dueño. No se sabe aún cuándo termina: se deja una semana y se ajusta.
+  {
+    id: "trajes-ruleta-tokens",
+    title: "Nuevos trajes en la Ruleta de Tokens de Free Fire: recarga tus diamantes",
+    imageUrl: "/promo/eventos/trajes-ruleta-tokens.svg",
+    imageMobileUrl: "/promo/eventos/m/trajes-ruleta-tokens.svg",
+    href: "/recargas",
+    from: "2026-12-18",
+    to: "2026-12-24",
+  },
   // Vuelven los pantalones Angelicales en la Torre de Tokens (agenda oficial de Free Fire Latinoamérica: sábado 12 de
   // diciembre de 2026), arte oficial que envió el dueño. No se sabe aún cuándo termina: se deja una semana y se ajusta.
   {

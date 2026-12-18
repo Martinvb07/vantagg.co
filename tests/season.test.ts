@@ -110,13 +110,16 @@ describe("banners en Navidad", () => {
     expect(activeEventBanners(co("2026-11-24"))).toEqual([]);
     // Colaboración Ben 10: del 4 al 20 de diciembre de 2026, de primero en el carrusel.
     expect(activeEventBanners(co("2026-12-04")).map((e) => e.id)).toEqual(["ben-10"]);
-    expect(activeEventBanners(co("2026-12-20")).map((e) => e.id)).toEqual(["ben-10"]);
+    expect(activeEventBanners(co("2026-12-20")).map((e) => e.id)).toEqual(["trajes-ruleta-tokens", "ben-10"]);
     // Vuelven los Angelicales (Torre de Tokens): del 12 al 18 de diciembre, de primero.
     expect(activeEventBanners(co("2026-12-11")).map((e) => e.id)).toEqual(["ben-10"]);
     expect(activeEventBanners(co("2026-12-12")).map((e) => e.id)).toEqual(["angelicales", "ben-10"]);
-    expect(activeEventBanners(co("2026-12-18")).map((e) => e.id)).toEqual(["angelicales", "ben-10"]);
-    expect(activeEventBanners(co("2026-12-19")).map((e) => e.id)).toEqual(["ben-10"]);
-    expect(activeEventBanners(co("2026-12-21"))).toEqual([]);
+    expect(activeEventBanners(co("2026-12-17")).map((e) => e.id)).toEqual(["angelicales", "ben-10"]);
+    expect(activeEventBanners(co("2026-12-18")).map((e) => e.id)).toEqual(["trajes-ruleta-tokens", "angelicales", "ben-10"]);
+    expect(activeEventBanners(co("2026-12-19")).map((e) => e.id)).toEqual(["trajes-ruleta-tokens", "ben-10"]);
+    expect(activeEventBanners(co("2026-12-21")).map((e) => e.id)).toEqual(["trajes-ruleta-tokens"]);
+    expect(activeEventBanners(co("2026-12-24")).map((e) => e.id)).toEqual(["trajes-ruleta-tokens"]);
+    expect(activeEventBanners(co("2026-12-25"))).toEqual([]);
     for (const e of EVENT_BANNERS) expect(NAVIDAD_BANNERS.has(e.imageUrl), e.id).toBe(true);
     for (const e of EVENT_BANNERS) {
       for (const u of [e.imageUrl, e.imageMobileUrl]) expect(existsSync(join(process.cwd(), "public", u)), u).toBe(true);

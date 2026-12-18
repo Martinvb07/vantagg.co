@@ -872,6 +872,11 @@ ${cta(44, 540, "RECARGAR  →", 17)}`;
   // fundido con el fondo (scripts/eventos/angelicales-*.webp con transparencia) y conserva su etiqueta «Torre de Tokens».
   add("eventos/angelicales.svg", svgEvent(HERO.w, HERO.h, "angelicales-d", desk, "none", deskText("¡VUELVEN LOS", "ANGELICALES!", "POR TIEMPO LIMITADO")));
   add("eventos/m/angelicales.svg", svgEvent(MOB.w, MOB.h, "angelicales-m", mob, "none", mobText("¡VUELVEN LOS", "ANGELICALES!", "POR TIEMPO LIMITADO")));
+  // Nuevos trajes en la Ruleta de Tokens (agenda de Free Fire Latinoamérica, viernes 18 de diciembre de 2026). Arte
+  // oficial que envió el dueño, sin «¿Qué hay de nuevo?», «Desliza» ni la etiqueta «Vie.»; viene fundido con el fondo
+  // (scripts/eventos/ruleta-tokens-*.webp con transparencia) y conserva su etiqueta «Ruleta de Tokens».
+  add("eventos/trajes-ruleta-tokens.svg", svgEvent(HERO.w, HERO.h, "ruleta-tokens-d", desk, "none", deskText("¡NUEVOS TRAJES", "EN FREE FIRE!", "POR TIEMPO LIMITADO")));
+  add("eventos/m/trajes-ruleta-tokens.svg", svgEvent(MOB.w, MOB.h, "ruleta-tokens-m", mob, "none", mobText("¡NUEVOS TRAJES", "EN FREE FIRE!", "POR TIEMPO LIMITADO")));
 }
 
 eventBanners();
