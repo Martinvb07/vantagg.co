@@ -196,6 +196,10 @@ jobs:
           ini=$(curl -s --max-time 20 "$B/")
           echo "  temporada: $(printf '%s' "$ini" | grep -o 'data-season="[a-z]*"' | head -1 || true) · banner navideño: $(printf '%s' "$ini" | grep -c 'hero-navidad' || true)"
           revisar /promo/hero-navidad.svg 200
+          # Logo 3D: la V normal va en la página; la V con gorro la pide el CSS solo en Navidad.
+          echo "  logo 3D en el inicio: $(printf '%s' "$ini" | grep -c 'vanta-v-3d' || true)"
+          revisar /brand/vanta-v-3d.webp 200; revisar /brand/vanta-v-3d-navidad.webp 200
+          echo "  CSS con la V navideña: $(for c in $(printf '%s' "$ini" | grep -o '/_next/static/[^"]*\.css' | awk '!s[$0]++'); do curl -s --max-time 20 "$B$c"; done | grep -c 'vanta-v-3d-navidad' || true)"
           # Banners de eventos vigentes, en el orden en que salen en el carrusel del inicio.
           echo "  banners de eventos (en orden): $(printf '%s' "$ini" | grep -o 'eventos/[a-z0-9-]*\.svg' | awk '!s[$0]++' | head -6 | tr '\n' ' ' || true)"
           for f in $(printf '%s' "$ini" | grep -o '/promo/[a-z/]*eventos/[a-z0-9/-]*\.svg' | sort -u | head -12); do revisar "$f" 200; done
