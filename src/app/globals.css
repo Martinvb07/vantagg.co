@@ -381,7 +381,7 @@
    Rendimiento: solo se animan transform y opacity (los mueve la tarjeta gráfica, sin trabajo del procesador).
 --------------------------------------------------------------------------------------------------- */
 
-/* Piezas que dependen de la temporada (vacías fuera de ella): portada de paquetes, gorro del logo, nieve de borde. */
+/* Piezas que dependen de la temporada (vacías fuera de ella): portada de paquetes, logo con gorro, nieve de borde. */
 .season-cap { position: absolute; inset-inline: 0; top: 0; height: 13px; pointer-events: none; z-index: 2; }
 [data-season="navidad"] .season-cap { background: url("/temporada/nieve-borde.svg") 50% 0 / 100% 100% no-repeat; }
 [data-season="navidad"] .season-cover {
@@ -389,7 +389,9 @@
     url("/temporada/nieve-borde.svg") 50% 0 / 100% auto no-repeat,
     url("/temporada/regalo.svg") right 4% bottom 4% / 22% auto no-repeat;
 }
-[data-season="navidad"] .season-hat { background: url("/temporada/gorro.svg") center / contain no-repeat; }
+/* Logo en Navidad: la V 3D con gorro reemplaza a la V normal (misma posición; al acabar la temporada vuelve la normal). */
+[data-season="navidad"] .season-logo-xmas { background: url("/brand/vanta-v-3d-navidad.webp") 0 0 / 100% 100% no-repeat; }
+[data-season="navidad"] .season-logo-v { visibility: hidden; }
 
 /* Nieve en el borde de arriba de las tarjetas principales de todas las páginas (sin elementos nuevos). */
 [data-season="navidad"] main :is([class~="rounded-[14px]"], [class~="rounded-[16px]"], [class~="rounded-[18px]"], [class~="rounded-[20px]"], [class~="rounded-[22px]"]):is([class~="bg-ink-850"], [class~="bg-ink-900"]):is([class~="ring-1"], [class~="border"]) {
