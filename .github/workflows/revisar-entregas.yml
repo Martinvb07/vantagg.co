@@ -60,7 +60,7 @@ jobs:
           const short = (n) => "…" + String(n).slice(-5);
           // Texto seguro: sin números largos, montos ni referencias.
           const clean = (s) => String(s ?? "").replace(/\$\s?[0-9][0-9.,]*/g, "$…").replace(/[0-9][0-9.,]{4,}/g, "…").replace(/[A-Za-z0-9_-]{16,}/g, "…").replace(/\s+/g, " ").slice(0, 110);
-          const who = (a) => (/^(SYSTEM|WEBHOOK|POLL)/.test(a) ? a : a === "CUSTOMER" ? "cliente" : "equipo");
+          const who = (a) => (/^ADMIN/.test(a) ? "equipo" : a === "CUSTOMER" ? "cliente" : /@/.test(a) ? "equipo" : a.slice(0, 40));
           const L = { PENDING_PAYMENT: "Esperando pago", PAID: "Pagado", PROCESSING: "En procesamiento", DELIVERED: "Entregado", DELIVERY_FAILED: "Entrega fallida", REFUND_REQUESTED: "Reembolso solicitado", REFUNDED: "Reembolsado", CANCELLED: "Cancelado" };
           (async () => {
             const now = Date.now(), since = new Date(now - DIAS * 24 * 60 * MIN);
