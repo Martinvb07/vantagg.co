@@ -2,7 +2,8 @@ name: Reintentar entregas de tarjetas
 
 # Manual. Tarjetas y pases pagados que no llegaron: los que usaron el producto de Global pasan al de su región,
 # se consulta a Central One el estado real y se reintenta la entrega (nunca compra dos veces: antes confirma que
-# la orden anterior falló). «revisar» no cambia nada. Repositorio público: sin costos, saldo ni datos de clientes.
+# la orden anterior falló). «revisar» no cambia nada. Con alcance «todo» también reintenta los diamantes pagados que no
+# llegaron (mismo flujo: primero se pregunta al proveedor). Repositorio público: sin costos, saldo ni datos de clientes.
 on:
   workflow_dispatch:
     inputs:
@@ -11,6 +12,11 @@ on:
         type: choice
         options: [reintentar, revisar]
         default: reintentar
+      alcance:
+        description: tarjetas y pases, o todo (también diamantes)
+        type: choice
+        options: [tarjetas, todo]
+        default: tarjetas
 
 jobs:
   reintentar:
@@ -40,17 +46,19 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PATH: ${{ secrets.VPS_PATH }}
           MODO: ${{ inputs.modo }}
+          ALCANCE: ${{ inputs.alcance }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST" \
-            "VPS_PATH='$VPS_PATH' MODO='$MODO' bash -s" <<'ENDSSH'
+            "VPS_PATH='$VPS_PATH' MODO='$MODO' ALCANCE='$ALCANCE' bash -s" <<'ENDSSH'
           set -euo pipefail
           export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
           cd "$VPS_PATH"
-          echo "== versión: commit $(git rev-parse --short HEAD) · modo: $MODO"
+          echo "== versión: commit $(git rev-parse --short HEAD) · modo: $MODO · alcance: $ALCANCE"
           s=$(grep -E '^CRON_SECRET=' .env | tail -n1 | cut -d= -f2- | tr -d '"')
           [ -n "$s" ] || { echo "✖ Falta CRON_SECRET en .env"; exit 1; }
-          body=$([ "$MODO" = "revisar" ] && echo '{"dryRun": true}' || echo '{"dryRun": false}')
+          dry=$([ "$MODO" = "revisar" ] && echo true || echo false); todos=$([ "$ALCANCE" = "todo" ] && echo true || echo false)
+          body="{\"dryRun\": $dry, \"todos\": $todos}"
           r=$(curl -sS --max-time 280 -X POST -H "Authorization: Bearer $s" -H "Content-Type: application/json" -H "Host: vantagg.co" -H "X-Forwarded-Proto: https" \
             --data "$body" http://127.0.0.1:3020/api/cron/reintentar-tarjetas || true)
           printf '%s' "$r" | node -e '
@@ -58,8 +66,9 @@ jobs:
               let j; try { j = JSON.parse(t); } catch { console.log("✖ Respuesta inesperada:", t.slice(0, 300)); process.exit(1); }
               if (!j.ok) { console.log("✖ No se pudo:", j.error || t.slice(0, 300)); process.exit(1); }
               const L = { PAID: "Pagado", PROCESSING: "En procesamiento", DELIVERED: "Entregado", DELIVERY_FAILED: "Entrega fallida", REFUND_REQUESTED: "Reembolso solicitado", REFUNDED: "Reembolsado", CANCELLED: "Cancelado" };
-              console.log(`== Tarjetas y pases pagados sin entregar: ${j.found}`);
-              for (const x of j.results) console.log(`   ${x.after === "DELIVERED" ? "✔" : x.after === "DELIVERY_FAILED" ? "✖" : "•"} ${x.number} · ${x.item}: ${L[x.before] || x.before} → ${L[x.after] || x.after}${x.message ? " · " + x.message : ""}`);
+              console.log(`== ${process.env.ALCANCE === "todo" ? "Recargas" : "Tarjetas y pases"} pagados sin entregar: ${j.found}`);
+              const clean = (m) => String(m).replace(/[A-Z]{2,5}-[A-Z0-9-]{6,}/g, "…").replace(/[0-9]{5,}/g, "…").replace(/[A-Za-z0-9_-]{16,}/g, "…");
+              for (const x of j.results) console.log(`   ${x.after === "DELIVERED" ? "✔" : x.after === "DELIVERY_FAILED" ? "✖" : "•"} …${String(x.number).slice(-5)} · ${x.item}: ${L[x.before] || x.before} → ${L[x.after] || x.after}${x.message ? " · " + clean(x.message) : ""}`);
               if (j.dryRun) console.log("ℹ Modo revisar: no se cambió nada.");
             });'
           ENDSSH

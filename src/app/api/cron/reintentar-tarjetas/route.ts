@@ -13,14 +13,16 @@ export const dynamic = "force-dynamic";
  *  2. Si está en proceso, se consulta al proveedor: si allá falló, pasa a «Entrega fallida».
  *  3. Si está en «Entrega fallida», se reintenta: antes se confirma con el proveedor que la orden anterior falló
  *     (nunca se compra dos veces) y se compra con el producto correcto.
- * Cuerpo: { "dryRun": true } solo informa. Requiere: Authorization: Bearer <CRON_SECRET>. Sin costos ni datos de clientes.
+ * Cuerpo: { "dryRun": true } solo informa; { "todos": true } incluye también los diamantes (mismo flujo seguro).
+ * Requiere: Authorization: Bearer <CRON_SECRET>. Sin costos ni datos de clientes.
  */
 export async function POST(req: Request) {
   const auth = req.headers.get("authorization") ?? "";
   if (!env.cronSecret || !safeEqual(auth, `Bearer ${env.cronSecret}`)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const body = (await req.json().catch(() => ({}))) as { dryRun?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { dryRun?: unknown; todos?: unknown };
   const dryRun = body.dryRun === true;
-  const actor = "SYSTEM:reintentar-tarjetas";
+  const todos = body.todos === true;
+  const actor = todos ? "SYSTEM:reintentar-entregas" : "SYSTEM:reintentar-tarjetas";
 
   const orders = await db.order.findMany({
     where: { type: "TOPUP", isTest: false, status: { in: ["PAID", "PROCESSING", "DELIVERY_FAILED"] }, createdAt: { gte: new Date(Date.now() - 14 * 86400_000) } },
@@ -28,7 +30,7 @@ export async function POST(req: Request) {
     orderBy: { createdAt: "asc" },
     take: 50,
   });
-  const cards = orders.filter((o) => ((o.itemSnapshot as { diamonds?: number }).diamonds ?? 0) === 0);
+  const cards = todos ? orders : orders.filter((o) => ((o.itemSnapshot as { diamonds?: number }).diamonds ?? 0) === 0);
   const globalKeys = new Set((await db.supplierProduct.findMany({ where: { regionSlug: "global" }, select: { productKey: true } })).map((p) => p.productKey));
   const results: Array<{ number: string; item: string; before: string; after: string; message: string }> = [];
 
