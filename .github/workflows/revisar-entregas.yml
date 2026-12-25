@@ -1,0 +1,113 @@
+name: Revisar entregas
+
+# Manual y de SOLO LECTURA (no cambia nada, no compra nada ni consulta al proveedor). Revisa que todo lo pagado se
+# haya entregado: pedidos pagados sin entregar (con el historial de su entrega), entregas lentas y conteos por estado.
+# Repositorio público: de cada pedido solo los últimos 5 caracteres del número, horas, estados, intentos y el tipo
+# de cada evento; nunca montos, correos, IDs de jugador, referencias, costos ni saldo.
+on:
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: Días hacia atrás a revisar
+        type: string
+        default: "7"
+
+jobs:
+  revisar:
+    name: Entregas
+    runs-on: ubuntu-latest
+    environment:
+      name: produccion
+    steps:
+      - name: Preparar clave SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          for intento in 1 2 3 4 5 6 7 8; do
+            ssh-keyscan -T 10 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null && exit 0
+            sleep 6
+          done
+          echo "ssh-keyscan falló tras 8 intentos"; exit 1
+
+      - name: Revisar
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PATH: ${{ secrets.VPS_PATH }}
+          DIAS: ${{ inputs.dias }}
+        run: |
+          set -euo pipefail
+          [[ "$DIAS" =~ ^[0-9]{1,2}$ ]] || { echo "✖ Días inválidos."; exit 1; }
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST" \
+            "VPS_PATH='$VPS_PATH' DIAS='$DIAS' bash -s" <<'ENDSSH' | sed -E \
+              -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<correo>/g' \
+              -e 's/Bearer [A-Za-z0-9._~+\/=-]+/Bearer <oculto>/g'
+          set -uo pipefail
+          export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+          cd "$VPS_PATH"
+          echo "== versión: commit $(git rev-parse --short HEAD) · hora: $(TZ=America/Bogota date '+%d %b %H:%M') (Colombia)"
+          [ -f logs/mantenimiento-ultimo.json ] && echo "== Mantenimiento automático (revisa entregas cada 2 min): última corrida hace $(( ($(date +%s) - $(stat -c %Y logs/mantenimiento-ultimo.json)) / 60 )) min"
+          cat > /tmp/revisar-entregas.cjs <<'JS'
+          const { PrismaClient } = require("@prisma/client");
+          const db = new PrismaClient();
+          const MIN = 60_000, DIAS = Math.min(Number(process.env.DIAS) || 7, 60);
+          const fmt = (d) => (d ? new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Bogota" }).format(new Date(d)) : "—");
+          const short = (n) => "…" + String(n).slice(-5);
+          // Texto seguro: sin números largos, montos ni referencias.
+          const clean = (s) => String(s ?? "").replace(/\$\s?[0-9][0-9.,]*/g, "$…").replace(/[0-9][0-9.,]{4,}/g, "…").replace(/[A-Za-z0-9_-]{16,}/g, "…").replace(/\s+/g, " ").slice(0, 110);
+          const who = (a) => (/^(SYSTEM|WEBHOOK|POLL)/.test(a) ? a : a === "CUSTOMER" ? "cliente" : "equipo");
+          const L = { PENDING_PAYMENT: "Esperando pago", PAID: "Pagado", PROCESSING: "En procesamiento", DELIVERED: "Entregado", DELIVERY_FAILED: "Entrega fallida", REFUND_REQUESTED: "Reembolso solicitado", REFUNDED: "Reembolsado", CANCELLED: "Cancelado" };
+          (async () => {
+            const now = Date.now(), since = new Date(now - DIAS * 24 * 60 * MIN);
+            const paidStates = ["PAID", "PROCESSING", "DELIVERED", "DELIVERY_FAILED", "REFUND_REQUESTED", "REFUNDED"];
+            const counts = await db.order.groupBy({ by: ["status"], where: { isTest: false, paidAt: { gte: since } }, _count: true });
+            console.log(`== Pedidos pagados en los últimos ${DIAS} días, por estado: ${counts.map((c) => `${L[c.status] || c.status} ${c._count}`).join(" · ") || "ninguno"}`);
+
+            const pending = await db.order.findMany({
+              where: { isTest: false, status: { in: ["PAID", "PROCESSING", "DELIVERY_FAILED"] } },
+              orderBy: { paidAt: "asc" },
+              take: 50,
+              select: { number: true, type: true, status: true, paidAt: true, itemSnapshot: true, delivery: { select: { status: true, providerRef: true, attempts: true, lastError: true, updatedAt: true, createdAt: true } }, events: { orderBy: { createdAt: "asc" }, select: { type: true, actor: true, message: true, createdAt: true } } },
+            });
+            console.log("");
+            console.log(`== PAGADOS SIN ENTREGAR (cualquier fecha): ${pending.length}`);
+            for (const o of pending) {
+              const d = o.delivery, mins = o.paidAt ? Math.round((now - o.paidAt.getTime()) / MIN) : null;
+              const item = String(o.itemSnapshot?.name ?? (o.type === "TOPUP" ? "Recarga" : "Cuenta")).replace(/[0-9]{6,}/g, "…").slice(0, 40);
+              console.log(`   ${o.status === "DELIVERY_FAILED" ? "✖" : mins !== null && mins > 15 ? "⚠" : "•"} ${short(o.number)} · ${o.type === "TOPUP" ? "recarga" : "cuenta"} · ${item} · ${L[o.status]} · pagado ${fmt(o.paidAt)} (hace ${mins ?? "—"} min)`);
+              console.log(`     entrega: ${d ? `${d.status} · ${d.providerRef ? "con orden en el proveedor" : "SIN orden en el proveedor"} · intentos ${d.attempts} · creada ${fmt(d.createdAt)} · actualizada ${fmt(d.updatedAt)}${d.lastError ? ` · último error: ${clean(d.lastError)}` : ""}` : "SIN entrega creada"}`);
+              const ev = o.events.filter((e) => o.paidAt && e.createdAt >= new Date(o.paidAt.getTime() - 2 * MIN));
+              for (const e of ev) console.log(`       ${fmt(e.createdAt)} · ${e.type} · ${who(e.actor)}${/^DELIVERY|^STATUS|^RECONCILE/.test(e.type) ? ` · ${clean(e.message)}` : ""}`);
+            }
+
+            const delivered = await db.order.findMany({
+              where: { isTest: false, status: "DELIVERED", paidAt: { gte: since }, deliveredAt: { not: null } },
+              orderBy: { paidAt: "desc" },
+              select: { number: true, paidAt: true, deliveredAt: true, delivery: { select: { attempts: true } }, events: { where: { type: { in: ["DELIVERY_RETRY", "DELIVERY_FAILED", "DELIVERY_VERIFIED"] } }, select: { type: true } } },
+            });
+            const mins = delivered.map((o) => Math.max(0, Math.round((o.deliveredAt.getTime() - o.paidAt.getTime()) / MIN))).sort((a, b) => a - b);
+            const med = mins.length ? mins[Math.floor(mins.length / 2)] : null;
+            console.log("");
+            console.log(`== Entregados en los últimos ${DIAS} días: ${delivered.length} · tiempo de entrega: mediana ${med ?? "—"} min · en ≤ 2 min: ${mins.filter((m) => m <= 2).length} · más de 15 min: ${mins.filter((m) => m > 15).length}`);
+            for (const o of delivered.filter((x) => x.deliveredAt.getTime() - x.paidAt.getTime() > 15 * MIN)) {
+              const c = (t) => o.events.filter((e) => e.type === t).length;
+              console.log(`   ${short(o.number)} · pagado ${fmt(o.paidAt)} · entregado ${fmt(o.deliveredAt)} (${Math.round((o.deliveredAt.getTime() - o.paidAt.getTime()) / MIN)} min) · intentos ${o.delivery?.attempts ?? "—"} · reintentos ${c("DELIVERY_RETRY")} · fallos ${c("DELIVERY_FAILED")}`);
+            }
+            const failedNoRef = await db.delivery.count({ where: { status: "FAILED", order: { status: "DELIVERY_FAILED", isTest: false } } });
+            console.log("");
+            console.log(pending.length ? `ℹ ${pending.length} pedido(s) pagado(s) aún sin entregar (${pending.filter((o) => o.status === "DELIVERY_FAILED").length} en «Entrega fallida»; ${failedNoRef} con la entrega en FAILED).` : "✔ Todo lo pagado está entregado.");
+            await db.$disconnect();
+          })().catch(async (e) => { console.log("✖", e.message); await db.$disconnect(); process.exit(1); });
+          JS
+          DIAS="$DIAS" NODE_PATH="$PWD/node_modules" node --env-file=.env /tmp/revisar-entregas.cjs
+          rm -f /tmp/revisar-entregas.cjs
+          ENDSSH
+
+      - name: Limpiar credenciales
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
