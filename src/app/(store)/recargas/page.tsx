@@ -9,7 +9,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { formatMoney } from "@/lib/money";
-import { getPackages, getTopupRegions, mainTopupRegion } from "@/server/catalog";
+import { evoVisible, getPackages, getTopupRegions, mainTopupRegion } from "@/server/catalog";
 import { getDeliveryDelay } from "@/server/delivery-delay";
 import { delayCopy, NO_DELAY } from "@/domain/delivery-delay";
 import { publicPaymentOptions } from "@/server/integrations/payments";
@@ -19,6 +19,7 @@ import { BannerSlot } from "@/components/store/banner-slot";
 import { FindPlayerId } from "@/components/store/find-player-id";
 import { redirect } from "next/navigation";
 import { isEvoKind } from "@/domain/packs";
+import { EVO_REGION } from "@/domain/topup-regions";
 import { parsePaymentMethods } from "@/domain/payment-methods";
 import { maintenanceNotice } from "@/domain/maintenance";
 import { regionForCountry } from "@/domain/market";
@@ -35,15 +36,15 @@ export const metadata: Metadata = {
 
 export default async function RecargasPage({ searchParams }: { searchParams: Promise<{ paquete?: string; id?: string; region?: string }> }) {
   const { paquete, id, region } = await searchParams;
-  const [regions, mainRegion, user, settings] = await Promise.all([getTopupRegions(), mainTopupRegion(), getCurrentUser(), getSettings()]);
+  const [regions, mainRegion, user, settings, hasEvo] = await Promise.all([getTopupRegions(), mainTopupRegion(), getCurrentUser(), getSettings(), evoVisible()]);
   // Todas las regiones activas (el cliente elige); si no hay ninguna configurada, la principal.
   const all = await getPackages({ regions: regions.length ? regions.map((r) => r.slug) : [mainRegion] });
-  // Las Armas Evo (fragmentos, cajas y acceso Evo) tienen su propia página: los enlaces viejos a uno de ellos llevan allá.
-  if (paquete && all.some((p) => p.slug === paquete && isEvoKind(p.pass))) {
+  // Las Armas Evo (fragmentos, cajas y acceso Evo de LATAM) tienen su propia página: los enlaces viejos a uno de ellos
+  // llevan allá mientras esté a la venta (si no, se queda aquí, en los diamantes).
+  if (hasEvo && paquete && all.some((p) => p.slug === paquete && isEvoKind(p.pass) && p.region === EVO_REGION)) {
     redirect(`/fragmentos?${new URLSearchParams(Object.entries({ paquete, id, region }).filter(([, v]) => v) as [string, string][]).toString()}`);
   }
   const packages = all.filter((p) => !isEvoKind(p.pass));
-  const hasEvo = all.some((p) => isEvoKind(p.pass) && p.available);
   // Región: la del enlace; si no, la que corresponde al país del visitante (Brasil → Brasil, España → Europa…); si no, la principal.
   const { country } = await visitorCountry();
   const byCountry = regionForCountry(country, regions.map((r) => r.slug));

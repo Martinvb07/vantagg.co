@@ -19,8 +19,8 @@ vi.mock("@/server/settings", () => ({
 vi.mock("@/server/integrations/topup", () => ({ activeTopUpProvider: () => null, activeWholesale: () => null, getTopUpProvider: () => null }));
 
 import { db } from "@/lib/db";
-import { isEvoKind, packPath, passGroup, PASS_GROUP_TITLE, PASS_INFO, passKindOf, passOf } from "@/domain/packs";
-import { evoFloorPrice, floorPrice, suggestedPrice } from "@/domain/topup-regions";
+import { evoSectionVisible, isEvoKind, packPath, passGroup, PASS_GROUP_TITLE, PASS_INFO, passKindOf, passOf } from "@/domain/packs";
+import { EVO_REGION, evoFloorPrice, floorPrice, suggestedPrice } from "@/domain/topup-regions";
 import { ensureEvoPackages } from "@/server/supplier";
 
 describe("Armas Evo en el catálogo", () => {
@@ -56,6 +56,29 @@ describe("Armas Evo en el catálogo", () => {
     expect(PASS_GROUP_TITLE["evo-frag"]).toBe("Fragmentos de arma Evo");
     expect(packPath({ slug: "100-fragmentos-de-arma-evo", pass: "evo-frag-100" })).toBe("/fragmentos?paquete=100-fragmentos-de-arma-evo");
     expect(packPath({ slug: "diamantes-572", pass: null })).toBe("/recargas?paquete=diamantes-572");
+  });
+});
+
+describe("Sección «Fragmentos Evo»: solo con fragmentos o cajas de LATAM a la venta", () => {
+  const p = (name: string, region = "latam", diamonds = 0) => ({ name, region, diamonds });
+
+  it("se muestra con fragmentos o cajas de LATAM", () => {
+    expect(EVO_REGION).toBe("latam");
+    expect(evoSectionVisible([p("100 Fragmentos de arma Evo")], EVO_REGION)).toBe(true);
+    expect(evoSectionVisible([p("5 Cajas de fragmentos Evo")], EVO_REGION, ["latam", "brazil"])).toBe(true);
+  });
+
+  it("se oculta sin fragmentos ni cajas de LATAM: el acceso Evo y lo de Brasil no cuentan", () => {
+    // Lo que hay hoy: LATAM agotado (no llega aquí) y en Brasil solo el acceso Evo.
+    expect(evoSectionVisible([p("Acceso Evo 7 días", "brazil"), p("Acceso Evo 30 días", "brazil")], EVO_REGION, ["latam", "brazil", "global"])).toBe(false);
+    expect(evoSectionVisible([p("50 Fragmentos de arma Evo", "brazil"), p("10 Cajas de fragmentos Evo", "global")], EVO_REGION)).toBe(false);
+    expect(evoSectionVisible([p("Acceso Evo 3 días")], EVO_REGION)).toBe(false); // acceso Evo de LATAM: tampoco
+    expect(evoSectionVisible([p("572 diamantes", "latam", 520), p("Tarjeta Semanal")], EVO_REGION)).toBe(false);
+    expect(evoSectionVisible([], EVO_REGION)).toBe(false);
+  });
+
+  it("con LATAM apagada en la tienda, no se muestra", () => {
+    expect(evoSectionVisible([p("100 Fragmentos de arma Evo")], EVO_REGION, ["brazil"])).toBe(false);
   });
 });
 

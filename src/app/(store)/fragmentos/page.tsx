@@ -1,6 +1,7 @@
 import { TOKEN_DELIVERY_TIME } from "@/domain/delivery-time";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ChevronRight, CircleAlert, Clock, KeyRound, Wallet } from "lucide-react";
 import { TopUpCheckout } from "@/components/checkout/topup-checkout";
 import { JsonLd } from "@/components/seo/json-ld";
@@ -9,11 +10,12 @@ import { FindPlayerId } from "@/components/store/find-player-id";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
-import { getPackages, getTopupRegions, mainTopupRegion } from "@/server/catalog";
+import { evoVisible, getPackages, getTopupRegions } from "@/server/catalog";
 import { publicPaymentOptions } from "@/server/integrations/payments";
 import { activeTopUpProvider } from "@/server/integrations/topup";
 import { getSettings } from "@/server/settings";
 import { isEvoKind } from "@/domain/packs";
+import { EVO_REGION } from "@/domain/topup-regions";
 import { parsePaymentMethods } from "@/domain/payment-methods";
 import { maintenanceNotice } from "@/domain/maintenance";
 
@@ -26,22 +28,20 @@ export const metadata: Metadata = {
   openGraph: { images: [{ url: "/brand/fragmentos-evo.webp", width: 960, height: 1044, alt: "Fragmentos Evo: fragmentos y cajas Evo de Free Fire" }] },
 };
 
-export default async function ArmasEvoPage({ searchParams }: { searchParams: Promise<{ paquete?: string; id?: string; region?: string }> }) {
-  const { paquete, id, region } = await searchParams;
-  const [allRegions, mainRegion, user, settings] = await Promise.all([getTopupRegions(), mainTopupRegion(), getCurrentUser(), getSettings()]);
-  const all = await getPackages({ regions: allRegions.length ? allRegions.map((r) => r.slug) : [mainRegion] });
-  const packages = all.filter((p) => isEvoKind(p.pass));
-  // Solo las regiones donde hay fragmentos y cajas Evo (hoy LATAM).
-  const counts = new Map<string, number>();
-  for (const p of packages) counts.set(p.region, (counts.get(p.region) ?? 0) + 1);
-  const regions = allRegions.filter((r) => counts.has(r.slug)).map((r) => ({ ...r, packages: counts.get(r.slug) ?? 0 }));
-  const initialRegion = regions.find((r) => r.slug === region)?.slug ?? (regions.some((r) => r.slug === mainRegion) ? mainRegion : (regions[0]?.slug ?? mainRegion));
+export default async function ArmasEvoPage({ searchParams }: { searchParams: Promise<{ paquete?: string; id?: string }> }) {
+  const { paquete, id } = await searchParams;
+  // Sin fragmentos ni cajas Evo de LATAM a la venta, la sección no existe (vuelve sola cuando el proveedor los tenga).
+  if (!(await evoVisible())) redirect("/recargas");
+  const [allRegions, user, settings] = await Promise.all([getTopupRegions(), getCurrentUser(), getSettings()]);
+  // Solo LATAM: el acceso Evo y las Armas Evo de otras regiones (p. ej. Brasil) no se venden.
+  const packages = (await getPackages({ regions: [EVO_REGION] })).filter((p) => isEvoKind(p.pass));
+  const regions = allRegions.filter((r) => r.slug === EVO_REGION).map((r) => ({ ...r, packages: packages.length }));
+  const initialRegion = EVO_REGION;
   const profile = user ? await db.user.findUnique({ where: { id: user.id }, select: { ffPlayerId: true, marketingOptIn: true } }) : null;
   const savedId = !id ? profile?.ffPlayerId : null;
   const paused = maintenanceNotice(settings);
-  // Datos para buscadores: solo fragmentos y cajas de la región principal (el acceso Evo de otras regiones no cuenta).
-  const stock = packages.filter((p) => p.available && /^evo-(frag|box)-/.test(p.pass ?? ""));
-  const prices = (stock.some((p) => p.region === mainRegion) ? stock.filter((p) => p.region === mainRegion) : stock).map((p) => p.quote.price);
+  // Datos para buscadores: solo fragmentos y cajas (de LATAM).
+  const prices = packages.filter((p) => p.available && /^evo-(frag|box)-/.test(p.pass ?? "")).map((p) => p.quote.price);
 
   return (
     <>

@@ -6,6 +6,7 @@ import { PackCover } from "@/components/brand/covers";
 import { currentSeason, seasonalBanner, seasonBanner } from "@/domain/season";
 import { activeEventBanners } from "@/content/event-banners";
 import { isEvoKind, packDetail, packPath, packTitle, passGroup } from "@/domain/packs";
+import { EVO_REGION } from "@/domain/topup-regions";
 import { ProductTile } from "@/components/store/product-tile";
 import { formatNumber, packageTitle } from "@/lib/money";
 import { db } from "@/lib/db";
@@ -15,7 +16,7 @@ import { TopMonth } from "@/components/store/top-month";
 import { Container } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { env } from "@/lib/env";
-import { accountsVisible, getPackages, getLiveDeliveries } from "@/server/catalog";
+import { accountsVisible, evoVisible, getPackages, getLiveDeliveries } from "@/server/catalog";
 import { getSettings } from "@/server/settings";
 import { getPublicRanking } from "@/server/ranking";
 import { getPublicReviews, getReviewSummary } from "@/server/reviews";
@@ -78,7 +79,7 @@ const SHORTCUTS = [
 
 export default async function HomePage() {
   const [packages, recent, settings, heroBanners, ranking] = await Promise.all([getPackages(), getLiveDeliveries(10).catch(() => ({ items: [], stats: { today: 0, diamondsTotal: 0 } })), getSettings(), db.promoBanner.findMany({ where: { placement: "TOP", active: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true, title: true, imageUrl: true, imageMobileUrl: true, href: true } }).catch(() => []), getPublicRanking().catch(() => null)]);
-  const showAccounts = await accountsVisible();
+  const [showAccounts, showEvo] = await Promise.all([accountsVisible(), evoVisible()]);
   // Opiniones: se muestran desde que hay REVIEW_MIN_TO_SHOW calificaciones (si la consulta falla, la sección no sale).
   const [reviewSummary, reviews] = await Promise.all([getReviewSummary().catch(() => null), getPublicReviews({ take: 6 }).catch(() => null)]);
   // Carrusel: los eventos de Free Fire vigentes (src/content/event-banners.ts, se apagan solos), el banner de la
@@ -91,8 +92,10 @@ export default async function HomePage() {
   const shortcuts = showAccounts ? SHORTCUTS : SHORTCUTS.filter((s) => s.href !== "/cuentas");
   const diamondPacks = packages.filter((p) => !p.pass);
   const passes = packages.filter((p) => p.pass && !isEvoKind(p.pass));
-  const evoFrags = packages.filter((p) => p.pass && passGroup(p.pass) === "evo-frag");
-  const evoBoxes = packages.filter((p) => p.pass && passGroup(p.pass) === "evo-box");
+  // Fragmentos y cajas Evo: solo los de LATAM y solo mientras haya a la venta (la sección se oculta y vuelve sola).
+  const evo = showEvo ? packages.filter((p) => p.region === EVO_REGION) : [];
+  const evoFrags = evo.filter((p) => p.pass && passGroup(p.pass) === "evo-frag");
+  const evoBoxes = evo.filter((p) => p.pass && passGroup(p.pass) === "evo-box");
   const bonusPct = diamondPacks[0]?.diamonds ? Math.round((diamondPacks[0].bonusDiamonds / diamondPacks[0].diamonds) * 100) : 0;
 
   return (

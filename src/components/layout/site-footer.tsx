@@ -62,8 +62,8 @@ const GUARANTEES = [
   { icon: Headphones, label: "Soporte real" },
 ];
 
-export function SiteFooter({ settings, payments, showAccounts = true }: { settings: StoreSettings; payments: PublicPaymentOption[]; showAccounts?: boolean }) {
-  const columns = showAccounts ? COLUMNS : COLUMNS.map((c) => ({ ...c, links: c.links.filter((l) => l.href !== "/cuentas") }));
+export function SiteFooter({ settings, payments, showAccounts = true, showEvo = true }: { settings: StoreSettings; payments: PublicPaymentOption[]; showAccounts?: boolean; showEvo?: boolean }) {
+  const columns = COLUMNS.map((c) => ({ ...c, links: c.links.filter((l) => (showAccounts || l.href !== "/cuentas") && (showEvo || l.href !== "/fragmentos")) }));
   const real = payments.map((p) => p.name);
   const gateways = real.length ? real : ["Bold"];
   const wa = whatsappLink(settings.whatsapp, `Hola ${settings.storeName}, necesito ayuda.`);

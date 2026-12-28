@@ -7,6 +7,9 @@ import { BOLD_FEES } from "./cash";
 
 export const DEFAULT_TOPUP_REGION = "latam";
 
+/** Armas Evo (fragmentos, cajas y acceso Evo): solo se venden para LATAM; los de otras regiones (p. ej. Brasil) no. */
+export const EVO_REGION = DEFAULT_TOPUP_REGION;
+
 const REGION_META: Record<string, { label: string; flag?: string }> = {
   latam: { label: "Latinoamérica" },
   brazil: { label: "Brasil", flag: "BR" },

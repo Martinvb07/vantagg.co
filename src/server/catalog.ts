@@ -5,8 +5,8 @@ import { db } from "@/lib/db";
 import { hmacSha256Hex } from "@/lib/crypto";
 import { getAuthSecret } from "@/lib/env";
 import { quotePrice, type PriceQuote } from "@/domain/pricing";
-import { PASS_INFO, passKindOf, passOf, type PassKind } from "@/domain/packs";
-import { compareRegions, DEFAULT_TOPUP_REGION, parseRegionList, regionFlag, regionLabel } from "@/domain/topup-regions";
+import { evoSectionVisible, PASS_INFO, passKindOf, passOf, type PassKind } from "@/domain/packs";
+import { compareRegions, DEFAULT_TOPUP_REGION, EVO_REGION, parseRegionList, regionFlag, regionLabel } from "@/domain/topup-regions";
 import { formatNumber } from "@/lib/money";
 import { medianSeconds } from "@/domain/reviews";
 import { getSettings } from "./settings";
@@ -366,4 +366,16 @@ export const accountsVisible = cache(async (): Promise<boolean> => {
   if (s.accountsMode === "on") return true;
   if (s.accountsMode === "off") return false;
   return (await db.accountListing.count({ where: buyableAccountsWhere() }).catch(() => 0)) > 0;
+});
+
+/**
+ * ¿Se muestra la sección «Fragmentos Evo» (menú, pie, inicio, buscador y su página)? Solo si en LATAM hay fragmentos
+ * o cajas Evo que se pueden comprar ahora: activos y con existencias en el proveedor. Se oculta sola cuando se agotan
+ * y vuelve sola en cuanto el proveedor los tiene otra vez (la copia de su catálogo se actualiza cada 15 min). El acceso
+ * Evo y las Armas Evo de otras regiones (p. ej. Brasil) no cuentan: no se venden.
+ */
+export const evoVisible = cache(async (): Promise<boolean> => {
+  const enabled = parseRegionList((await getSettings()).topupRegions);
+  const rows = await db.diamondPackage.findMany({ where: { ...SELLABLE, region: EVO_REGION, diamonds: 0 }, select: { region: true, name: true, diamonds: true } }).catch(() => []);
+  return evoSectionVisible(rows, EVO_REGION, enabled);
 });

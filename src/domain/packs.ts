@@ -137,6 +137,16 @@ export const isEvoKind = (kind: PassKind | null | undefined): boolean => !!kind 
 export const isTokenKind = (kind: PassKind | null | undefined): boolean => !!kind && (passGroup(kind) === "evo-frag" || passGroup(kind) === "evo-box");
 
 /** ¿El producto de un pedido (su copia guardada) es un fragmento o caja Evo? */
+/**
+ * ¿Se muestra la sección «Fragmentos Evo»? Solo si entre los paquetes que se pueden comprar ahora (activos y con
+ * existencias en el proveedor) hay fragmentos o cajas Evo de LATAM (`evoRegion`). El acceso Evo y las Armas Evo de
+ * otras regiones (p. ej. Brasil) no cuentan. Con LATAM apagada en la tienda, tampoco.
+ */
+export function evoSectionVisible(sellable: Array<{ region: string; name: string; diamonds: number }>, evoRegion: string, enabledRegions: string[] = []): boolean {
+  if (enabledRegions.length && !enabledRegions.includes(evoRegion)) return false;
+  return sellable.some((p) => p.region === evoRegion && isTokenKind(passOf(p)));
+}
+
 export function isTokenItem(snapshot: unknown): boolean {
   const s = (snapshot ?? {}) as { diamonds?: number; name?: string; pass?: string | null };
   if ((s.diamonds ?? 0) > 0) return false;

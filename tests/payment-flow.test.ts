@@ -748,6 +748,22 @@ describe.skipIf(!cfg.enabled)("Flujo de pago y entrega (base de pruebas)", () =>
     expect(await db.auditLog.count({ where: { action: "order.limit_blocked", createdAt: { gte: new Date(Date.now() - 60_000) } } })).toBeGreaterThanOrEqual(3);
   });
 
+  it("Armas Evo: solo para LATAM (el acceso Evo de Brasil no se vende, aunque Brasil esté activa)", async () => {
+    const settings = vi.mocked(getSettings);
+    const normal = await settings();
+    settings.mockResolvedValue({ ...normal, topupRegions: "latam,brazil" } as Awaited<ReturnType<typeof getSettings>>);
+    const pkg = await db.diamondPackage.create({ data: { slug: `acceso-evo-br-${RUN}`, name: "Acceso Evo 7 días", diamonds: 0, bonusDiamonds: 0, price: 9900, region: "brazil", providerSku: `topup/free-fire/brazil/${RUN}/evo-7` } });
+    try {
+      const before = await db.order.count();
+      const r = await createTopUpOrder({ packageId: pkg.id, playerId: `8${String(Date.now()).slice(-8)}`, email: `evo-${RUN}@example.com`, paymentProvider: "bold", idempotencyKey: crypto.randomUUID(), acceptTerms: true }, null);
+      expect(r).toEqual({ ok: false, error: "Este producto no está disponible para esta región." });
+      expect(await db.order.count()).toBe(before);
+    } finally {
+      settings.mockResolvedValue(normal);
+      await db.diamondPackage.delete({ where: { id: pkg.id } });
+    }
+  });
+
   it("recarga con error: se marca entregada a mano con la referencia del proveedor (solo si está pagada)", async () => {
     const { order } = await makeOrder();
     expect(await markTopupDeliveredManually(order.id, "ADMIN:equipo", "CO-123")).toMatchObject({ ok: false }); // sin pagar: no

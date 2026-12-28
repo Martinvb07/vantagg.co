@@ -26,10 +26,12 @@ type Props = {
   user: { name: string | null; email: string; staff: boolean; avatarUrl: string | null; avatarPreset: string | null } | null;
   /** false: la sección de cuentas está oculta (sin cuentas publicadas o desactivada). */
   showAccounts?: boolean;
+  /** false: sin fragmentos ni cajas Evo de LATAM a la venta (la sección se oculta sola hasta que vuelvan). */
+  showEvo?: boolean;
 };
 
-export function SiteHeader({ storeName, logoUrl, user, showAccounts = true }: Props) {
-  const nav = showAccounts ? NAV : NAV.filter((n) => n.href !== "/cuentas");
+export function SiteHeader({ storeName, logoUrl, user, showAccounts = true, showEvo = true }: Props) {
+  const nav = NAV.filter((n) => (showAccounts || n.href !== "/cuentas") && (showEvo || n.href !== "/fragmentos"));
   const pathname = usePathname();
   const { items, ready } = useCart();
   const [scrolled, setScrolled] = useState(false);

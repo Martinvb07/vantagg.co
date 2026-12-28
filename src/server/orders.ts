@@ -9,11 +9,11 @@ import { formatCharge, formatDate, formatNumber } from "@/lib/money";
 import { accountOrderSchema, firstError, topUpOrderSchema } from "@/lib/validation";
 import { canTransitionManually, ORDER_STATUS_META, type OrderStatusValue } from "@/domain/order-status";
 import { quotePrice } from "@/domain/pricing";
-import { isTokenItem, PASS_INFO, passOf } from "@/domain/packs";
+import { isEvoKind, isTokenItem, PASS_INFO, passOf } from "@/domain/packs";
 import { TOKEN_DELIVERY_MAX, TOKEN_DELIVERY_MAX_MS } from "@/domain/delivery-time";
 import { maintenanceNotice } from "@/domain/maintenance";
 import { usdPriceCents } from "@/domain/market";
-import { costInCop, parseRegionList, regionLabel } from "@/domain/topup-regions";
+import { costInCop, EVO_REGION, parseRegionList, regionLabel } from "@/domain/topup-regions";
 import { getPaymentProvider } from "./integrations/payments";
 import type { PaymentProvider, VerifiedPayment } from "./integrations/payments/types";
 import { gatewayConfirms } from "./integrations/payments/confirm";
@@ -150,6 +150,8 @@ export async function createTopUpOrder(input: unknown, userId: string | null): P
 
   const settings = await getSettings();
   if (!parseRegionList(settings.topupRegions).includes(pkg.region)) return { ok: false, error: "Las recargas para esta región no están disponibles." };
+  // Armas Evo (fragmentos, cajas y acceso Evo): solo para LATAM (p. ej. el acceso Evo de Brasil no se vende).
+  if (pkg.region !== EVO_REGION && isEvoKind(passOf(pkg))) return { ok: false, error: "Este producto no está disponible para esta región." };
   // Proveedor mayorista (Central One, RechargeGame): el paquete tiene que estar vinculado a su catálogo.
   const supplier = !!topup.wholesale;
   if (supplier && !pkg.providerSku) return { ok: false, error: "Este paquete no está disponible en este momento." };

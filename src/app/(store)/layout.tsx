@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { MessageCircle, Wrench } from "lucide-react";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
@@ -7,7 +7,7 @@ import { getCurrentUser, isStaff } from "@/lib/auth";
 import { whatsappLink } from "@/lib/utils";
 import { getSettings } from "@/server/settings";
 import { publicPaymentOptions } from "@/server/integrations/payments";
-import { accountsVisible } from "@/server/catalog";
+import { accountsVisible, evoVisible } from "@/server/catalog";
 import { CookieNotice } from "@/components/legal/cookie-notice";
 import { HalloweenDecor } from "@/components/store/halloween";
 import { currentSeason } from "@/domain/season";
@@ -21,9 +21,12 @@ import { MarketProvider } from "@/components/store/market";
 import { getMarket } from "@/server/market";
 
 export default async function StoreLayout({ children }: { children: React.ReactNode }) {
-  const [settings, user, showAccounts, market] = await Promise.all([getSettings(), getCurrentUser().catch(() => null), accountsVisible(), getMarket()]);
+  const [settings, user, showAccounts, showEvo, market] = await Promise.all([getSettings(), getCurrentUser().catch(() => null), accountsVisible(), evoVisible(), getMarket()]);
+  const path = (await headers()).get("x-pathname") ?? "";
   // Sección de cuentas oculta: 404 real (aquí, antes de la pantalla de carga, para que no sea un 404 «blando» con estado 200).
-  if (!showAccounts && /^\/cuentas(\/|$)/.test((await headers()).get("x-pathname") ?? "")) notFound();
+  if (!showAccounts && /^\/cuentas(\/|$)/.test(path)) notFound();
+  // Sin fragmentos ni cajas Evo de LATAM a la venta, la sección no existe: redirección real a los diamantes (vuelve sola).
+  if (!showEvo && /^\/fragmentos(\/|$)/.test(path)) redirect("/recargas");
   const payments = publicPaymentOptions();
   const wa = whatsappLink(settings.whatsapp, `Hola ${settings.storeName}, tengo una pregunta.`);
   // Temporada: la decoración va encima del diseño de siempre (Halloween se apaga sola; Navidad, en Ajustes).
@@ -51,6 +54,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
           storeName={settings.storeName}
           logoUrl={settings.logoUrl || undefined}
           showAccounts={showAccounts}
+          showEvo={showEvo}
           user={user ? { name: user.name, email: user.email, staff: isStaff(user.role), avatarUrl: user.avatarUrl, avatarPreset: user.avatarPreset } : null}
         />
         <main id="contenido" className={season ? "relative" : undefined}>
@@ -59,7 +63,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
           {children}
         </main>
         {season === "navidad" && <ChristmasVillage />}
-        <SiteFooter settings={settings} payments={payments} showAccounts={showAccounts} />
+        <SiteFooter settings={settings} payments={payments} showAccounts={showAccounts} showEvo={showEvo} />
         <CookieNotice ads={[...(metaPixel ? ["Meta (Facebook e Instagram)"] : []), ...(gtag ? ["Google"] : [])]} />
         {wa && (
           <aside aria-label="Contacto por WhatsApp">

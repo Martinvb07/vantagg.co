@@ -4,8 +4,8 @@ import { formatMoney, formatNumber, packageTitle } from "@/lib/money";
 import { FAQ } from "@/content/faq";
 import { FF_RANKS, FF_REGIONS, rankLabel, regionInfo } from "@/domain/freefire";
 import { quotePrice } from "@/domain/pricing";
-import { PASS_INFO, packDetail, packPath, packTitle } from "@/domain/packs";
-import { accountsVisible, buyableAccountsWhere, listingAvailability, getPackages } from "./catalog";
+import { isEvoKind, PASS_INFO, packDetail, packPath, packTitle } from "@/domain/packs";
+import { accountsVisible, buyableAccountsWhere, evoVisible, listingAvailability, getPackages } from "./catalog";
 
 /**
  * Búsqueda en vivo por palabras clave. Entiende intención ("cuentas", "nequi",
@@ -81,8 +81,8 @@ export async function smartSearch(raw: string): Promise<SearchResult> {
   // Palabras que describen contenido (no la intención general).
   const content = tokens.filter((t) => !tokenHits(t, ACCOUNT_KW) && !tokenHits(t, PACKAGE_KW));
 
-  const showAccounts = await accountsVisible();
-  const [packages, listings] = await Promise.all([
+  const [showAccounts, showEvo] = await Promise.all([accountsVisible(), evoVisible()]);
+  const [allPackages, listings] = await Promise.all([
     getPackages(),
     !showAccounts ? Promise.resolve([]) : db.accountListing
       .findMany({
@@ -93,11 +93,13 @@ export async function smartSearch(raw: string): Promise<SearchResult> {
       })
       .catch(() => []),
   ]);
+  // Sin fragmentos ni cajas Evo de LATAM a la venta, nada de Armas Evo en el buscador (su sección está oculta).
+  const packages = showEvo ? allPackages : allPackages.filter((p) => !isEvoKind(p.pass));
   // Solo lo que se puede comprar ahora (las reservadas en otro checkout y las vendidas no salen).
   const visible = listings.filter((l) => listingAvailability(l).available);
 
   // Secciones
-  const sections = SECTIONS.filter((s) => showAccounts || s.href !== "/cuentas").map((s) => ({ s, score: tokens.filter((t) => tokenHits(t, s.kw) || tokenHits(t, words(s.title))).length }))
+  const sections = SECTIONS.filter((s) => (showAccounts || s.href !== "/cuentas") && (showEvo || s.href !== "/fragmentos")).map((s) => ({ s, score: tokens.filter((t) => tokenHits(t, s.kw) || tokenHits(t, words(s.title))).length }))
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, 3)
