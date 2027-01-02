@@ -27,13 +27,13 @@ export function tokenOrderEmail(b: Brand, t: TokenOrderTemplate, o: OrderEmailDa
   const map: Record<TokenOrderTemplate, { subject: string; block: Omit<Block, "rows" | "tag" | "shop"> }> = {
     order_created: {
       subject: `Recibimos tu pedido de Armas Evo · ${o.number}`,
-      block: { badge: "Pedido recibido", tone: "info", steps: steps(1), title: "Recibimos tu pedido", intro: `Tu pedido de ${o.item} quedó registrado. Apenas la pasarela confirme el pago empezamos la entrega.`, preheader: `Pedido ${o.number} · ${o.total}`, cta: view, note: test ?? window },
+      block: { badge: "Pedido recibido", tone: "info", icon: "receipt", steps: steps(1), title: "Recibimos tu pedido", intro: `Tu pedido de ${o.item} quedó registrado. Apenas la pasarela confirme el pago empezamos la entrega.`, preheader: `Pedido ${o.number} · ${o.total}`, cta: view, note: test ?? window },
     },
     payment_reminder: {
       subject: `Tus fragmentos Evo te esperan · ${o.number}`,
       block: {
         badge: "Pago pendiente",
-        tone: "warning",
+        tone: "warning", icon: "hourglass",
         steps: steps(1),
         title: "Tu pedido te espera",
         intro: `Aún no recibimos el pago de ${o.item}.${o.expiresAt ? ` Puedes completarlo hasta las ${o.expiresAt}; después el pedido se cancela solo.` : ""}`,
@@ -46,7 +46,7 @@ export function tokenOrderEmail(b: Brand, t: TokenOrderTemplate, o: OrderEmailDa
       subject: `Pago confirmado: tu pedido Evo llega en máximo ${TOKEN_DELIVERY_MAX} · ${o.number}`,
       block: {
         badge: "Pago confirmado",
-        tone: "success",
+        tone: "success", icon: "zap",
         steps: steps(2),
         title: "¡Pago confirmado!",
         intro: `${sorry}Ya estamos procesando ${o.item} para tu ID. ${TOKEN_DELIVERY_TIME.processing}`,
@@ -59,7 +59,7 @@ export function tokenOrderEmail(b: Brand, t: TokenOrderTemplate, o: OrderEmailDa
       subject: `¡Tu compra Evo llegó! · ${o.number}`,
       block: {
         badge: "Entregado",
-        tone: "success",
+        tone: "success", icon: "gem",
         steps: steps(3),
         title: "¡Tu compra Evo llegó!",
         intro: `${sorry}Abre Free Fire: ${o.item} ya está en tu cuenta. Gracias por comprar con nosotros.`,
@@ -77,7 +77,7 @@ export function tokenOrderEmail(b: Brand, t: TokenOrderTemplate, o: OrderEmailDa
           subject: `Solicitud de reembolso registrada · ${o.number}`,
           block: {
             badge: "Reembolso solicitado",
-            tone: "warning",
+            tone: "warning", icon: "refund",
             steps: steps(2, true),
             title: "Registramos tu solicitud de reembolso",
             intro: `Tu ${o.item} no se entregó dentro del plazo máximo de ${TOKEN_DELIVERY_MAX}, así que registramos la solicitud de reembolso por ti. Nuestro equipo la revisa y, al aprobarla, te devolvemos el dinero por el mismo medio de pago. Si la entrega alcanza a completarse antes, te avisamos.`,
@@ -88,17 +88,17 @@ export function tokenOrderEmail(b: Brand, t: TokenOrderTemplate, o: OrderEmailDa
         }
       : {
       subject: `Estamos revisando tu compra Evo · ${o.number}`,
-      block: { badge: "En revisión", tone: "warning", steps: steps(2, true), title: "Estamos revisando tu compra Evo", intro: TOKEN_DELIVERY_TIME.delayed, preheader: "Tu pago está seguro", cta: view, note: test },
+      block: { badge: "En revisión", tone: "warning", icon: "alert", steps: steps(2, true), title: "Estamos revisando tu compra Evo", intro: TOKEN_DELIVERY_TIME.delayed, preheader: "Tu pago está seguro", cta: view, note: test },
     },
     refunded: {
       subject: `Reembolso procesado · ${o.number}`,
-      block: { badge: "Reembolsado", tone: "neutral", title: "Reembolso procesado", intro: `Devolvimos el dinero de ${o.item} por el mismo medio de pago. Según tu banco puede tardar algunos días en verse.`, preheader: "Te devolvimos el dinero", cta: view, note: test },
+      block: { badge: "Reembolsado", tone: "neutral", icon: "refund", title: "Reembolso procesado", intro: `Devolvimos el dinero de ${o.item} por el mismo medio de pago. Según tu banco puede tardar algunos días en verse.`, preheader: "Te devolvimos el dinero", cta: view, note: test },
     },
     delay_apology: {
       subject: `Te pedimos disculpas por la demora · ${o.number}`,
       block: {
         badge: "Disculpas",
-        tone: "info",
+        tone: "info", icon: "heart",
         steps: steps(3),
         title: "Te pedimos disculpas por la demora",
         intro: `Tu ${o.item} llegó después del plazo de ${TOKEN_DELIVERY_MAX} que te prometimos. Ya lo resolvimos para que no vuelva a pasar. Gracias por tu paciencia y por confiar en nosotros.`,
@@ -112,7 +112,7 @@ export function tokenOrderEmail(b: Brand, t: TokenOrderTemplate, o: OrderEmailDa
       subject: `¿Aún quieres tus fragmentos Evo? · ${o.number}`,
       block: {
         badge: "Pedido sin pagar",
-        tone: "info",
+        tone: "info", icon: "bell",
         title: `Tu ${o.item} te espera`,
         intro: `Tu pedido se canceló porque no se completó el pago, así que no se te cobró nada. Si todavía lo quieres, te dejamos ${o.playerId ? "tu ID listo" : "todo listo"}: es un minuto y pagas con Nequi, PSE o tarjeta.`,
         preheader: "Termina tu compra en un minuto",
@@ -122,7 +122,7 @@ export function tokenOrderEmail(b: Brand, t: TokenOrderTemplate, o: OrderEmailDa
     },
     cancelled: {
       subject: `Pedido cancelado · ${o.number}`,
-      block: { badge: "Cancelado", tone: "neutral", title: "Pedido cancelado", intro: "El pedido se canceló porque no se completó el pago. No se realizó ningún cobro.", preheader: "No se realizó ningún cobro", cta: { label: "Ver fragmentos y cajas Evo", url: shopUrl }, note: test },
+      block: { badge: "Cancelado", tone: "neutral", icon: "x", title: "Pedido cancelado", intro: "El pedido se canceló porque no se completó el pago. No se realizó ningún cobro.", preheader: "No se realizó ningún cobro", cta: { label: "Ver fragmentos y cajas Evo", url: shopUrl }, note: test },
     },
   };
   const m = map[t];
@@ -144,7 +144,7 @@ export function staffTokenOverdueEmail(b: Brand, p: { number: string; item: stri
   return build(b, `Reembolso por aprobar: tokens Evo sin entregar tras ${TOKEN_DELIVERY_MAX} · ${p.number}`, {
     internal: true,
     badge: "Tokens Evo · plazo vencido",
-    tone: "danger",
+    tone: "danger", icon: "danger",
     tag: p.number,
     title: "Reembolso por aprobar: un pedido Evo pasó su plazo",
     intro: `El cliente pagó hace ${p.hours} h y la entrega todavía no se completa (${p.state}). El plazo prometido es de ${TOKEN_DELIVERY_MAX}.`,
