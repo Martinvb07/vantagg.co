@@ -1,0 +1,75 @@
+name: Enviar acceso al panel por correo
+
+# Manual. Envía la dirección secreta del panel (ADMIN_PATH del .env del servidor) al correo de avisos internos
+# (Panel → Ajustes; si no hay, ALERT_EMAIL del .env). Para quien perdió el enlace y no puede abrir el .env.
+# Repositorio público: la dirección NUNCA se imprime aquí; solo se muestra si Resend aceptó el correo.
+# Para entrar igual hacen falta la contraseña y el código 2FA.
+on:
+  workflow_dispatch:
+
+jobs:
+  enviar:
+    name: Enviar acceso
+    runs-on: ubuntu-latest
+    environment:
+      name: produccion
+    steps:
+      - name: Preparar clave SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          for intento in 1 2 3 4 5 6 7 8; do
+            ssh-keyscan -T 10 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null && exit 0
+            sleep 6
+          done
+          echo "ssh-keyscan falló tras 8 intentos"; exit 1
+
+      - name: Enviar
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PATH: ${{ secrets.VPS_PATH }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST" \
+            "VPS_PATH='$VPS_PATH' bash -s" <<'ENDSSH' | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<correo>/g'
+          set -uo pipefail
+          export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+          cd "$VPS_PATH"
+          NODE_PATH="$PWD/node_modules" node --env-file=.env -e '
+            const { PrismaClient } = require("@prisma/client");
+            (async () => {
+              const path = String(process.env.ADMIN_PATH || "").replace(/^\/+|\/+$/g, "");
+              const app = String(process.env.APP_URL || "https://vantagg.co").replace(/\/+$/, "");
+              if (!path) return console.log("✖ El servidor no tiene ADMIN_PATH configurado.");
+              if (!process.env.RESEND_API_KEY || !process.env.NOTIFY_FROM_EMAIL) return console.log("✖ Falta la configuración de correo (Resend) en el servidor.");
+              const db = new PrismaClient();
+              const s = await db.setting.findUnique({ where: { key: "staffAlertEmail" } }).catch(() => null);
+              await db.$disconnect();
+              const to = s?.value || process.env.ALERT_EMAIL;
+              if (!to) return console.log("✖ No hay correo de avisos internos configurado.");
+              const url = `${app}/${path}`;
+              const text = `Esta es la dirección secreta del panel de la tienda:\n\n${url}\n\nGuárdala en tus marcadores y compártela solo con tu equipo. Para entrar igual necesitas tu contraseña y el código de verificación (2FA).\nSi no pediste este correo, cambia ADMIN_PATH en el servidor.`;
+              const html = `<p>Esta es la dirección secreta del panel de la tienda:</p><p><a href="${url}">${url}</a></p><p>Guárdala en tus marcadores y compártela solo con tu equipo. Para entrar igual necesitas tu contraseña y el código de verificación (2FA).</p><p style="color:#888">Si no pediste este correo, cambia ADMIN_PATH en el servidor.</p>`;
+              const res = await fetch("https://api.resend.com/emails", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ from: process.env.NOTIFY_FROM_EMAIL, to, subject: "Acceso al panel de la tienda", text, html }),
+                signal: AbortSignal.timeout(20_000),
+              }).catch((e) => ({ ok: false, status: "sin respuesta", json: async () => ({ message: e.message }) }));
+              const body = await res.json().catch(() => ({}));
+              // Por si el mensaje de error repitiera algo del correo: la dirección nunca sale en el registro.
+              const msg = String(body.message ?? "").split(path).join("<oculto>").slice(0, 200);
+              console.log(res.ok ? `✔ Enviado al correo de avisos internos (Resend ${res.status}). Revisa también la carpeta de spam.` : `✖ Resend ${res.status}: ${msg}`);
+            })().catch((e) => console.log("✖", String(e.message).slice(0, 200)));
+          '
+          ENDSSH
+
+      - name: Limpiar credenciales
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
