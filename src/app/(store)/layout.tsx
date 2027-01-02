@@ -13,12 +13,21 @@ import { HalloweenDecor } from "@/components/store/halloween";
 import { currentSeason } from "@/domain/season";
 import { ChristmasDecor, ChristmasVillage } from "@/components/store/navidad";
 import { maintenanceNotice } from "@/domain/maintenance";
+import { legalVisible } from "@/content/legal";
 import { googleTagConfig } from "@/domain/google-tag";
 import { GoogleTag } from "@/components/analytics/google-tag";
 import { MetaPixel } from "@/components/analytics/meta-pixel";
 import { parseMetaPixelId } from "@/domain/meta-pixel";
 import { MarketProvider } from "@/components/store/market";
 import { getMarket } from "@/server/market";
+
+const safeDecode = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
 
 export default async function StoreLayout({ children }: { children: React.ReactNode }) {
   const [settings, user, showAccounts, showEvo, market] = await Promise.all([getSettings(), getCurrentUser().catch(() => null), accountsVisible(), evoVisible(), getMarket()]);
@@ -27,6 +36,9 @@ export default async function StoreLayout({ children }: { children: React.ReactN
   if (!showAccounts && /^\/cuentas(\/|$)/.test(path)) notFound();
   // Sin fragmentos ni cajas Evo de LATAM a la venta, la sección no existe: redirección real a los diamantes (vuelve sola).
   if (!showEvo && /^\/fragmentos(\/|$)/.test(path)) redirect("/recargas");
+  // Documento legal que no se publica (p. ej. bases del Top 3 con el Top 3 apagado): 404 real, por la misma razón.
+  const legal = /^\/legal\/([^/?#]+)/.exec(path);
+  if (legal && !legalVisible(safeDecode(legal[1]), settings)) notFound();
   const payments = publicPaymentOptions();
   const wa = whatsappLink(settings.whatsapp, `Hola ${settings.storeName}, tengo una pregunta.`);
   // Temporada: la decoración va encima del diseño de siempre (Halloween se apaga sola; Navidad, en Ajustes).
