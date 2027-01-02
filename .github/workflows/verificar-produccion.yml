@@ -143,7 +143,7 @@ jobs:
           # La carpeta sale de la tarea programada (RESPALDOS_DIR=… en el crontab); si no la define, la de siempre.
           d=$(printf '%s\n' "$c" | grep -v '^[[:space:]]*#' | grep respaldo-vps | grep -oE 'RESPALDOS_DIR=[^ ;]+' | head -n1 | cut -d= -f2- | tr -d "\"'" || true)
           d=${d/#\~/$HOME}; d=${d/\$HOME/$HOME}; d="${d:-${RESPALDOS_DIR:-$HOME/respaldos-tienda}}"
-          if [ -d "$d" ]; then echo "  último respaldo: $(ls -t "$d" 2>/dev/null | head -n1 | sed 's/[^0-9-]//g' || echo ninguno) · copias: $(ls "$d" | wc -l)"; else echo "  ✖ no existe la carpeta de respaldos"; fi
+          if [ -d "$d" ]; then echo "  último respaldo de la base: $(ls -t "$d" 2>/dev/null | grep -E '^db-' | head -n1 | sed 's/[^0-9-]//g' | sed 's/^-//' || echo ninguno) · copias de la base: $(ls "$d" | grep -cE '^db-' || true) · archivos en total: $(ls "$d" | wc -l)"; else echo "  ✖ no existe la carpeta de respaldos"; fi
           if grep -qE '^CRON_SECRET=.{24,}' .env; then
             s=$(grep -E '^CRON_SECRET=' .env | tail -n1 | cut -d= -f2- | tr -d '"')
             r=$(curl -s --max-time 60 -H "Authorization: Bearer $s" -H "Host: vantagg.co" -H "X-Forwarded-Proto: https" http://127.0.0.1:3020/api/cron/maintenance || true)
