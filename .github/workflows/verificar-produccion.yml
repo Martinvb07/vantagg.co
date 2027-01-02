@@ -140,7 +140,9 @@ jobs:
           [ -n "$m" ] && echo "  ✔ mantenimiento de vantagg.co programado: $(printf '%s' "$m" | awk '{print $1,$2,$3,$4,$5}')" || echo "  ✖ NO hay tarea de mantenimiento de vantagg.co (pedidos sin pago no vencen, pagos y entregas no se reconsultan; el próximo deploy la agrega)"
           [ -f logs/mantenimiento-ultimo.json ] && echo "  última corrida del mantenimiento: hace $(( ($(date +%s) - $(stat -c %Y logs/mantenimiento-ultimo.json)) / 60 )) min"
           printf '%s\n' "$c" | grep -v '^[[:space:]]*#' | grep -q "respaldo-vps" && echo "  ✔ respaldo programado: $(printf '%s\n' "$c" | grep respaldo-vps | awk '{print $1,$2,$3,$4,$5}' | head -1)" || echo "  ✖ NO hay respaldo programado"
-          d="${RESPALDOS_DIR:-$HOME/respaldos-tienda}"
+          # La carpeta sale de la tarea programada (RESPALDOS_DIR=… en el crontab); si no la define, la de siempre.
+          d=$(printf '%s\n' "$c" | grep -v '^[[:space:]]*#' | grep respaldo-vps | grep -oE 'RESPALDOS_DIR=[^ ;]+' | head -n1 | cut -d= -f2- | tr -d "\"'" || true)
+          d=${d/#\~/$HOME}; d=${d/\$HOME/$HOME}; d="${d:-${RESPALDOS_DIR:-$HOME/respaldos-tienda}}"
           if [ -d "$d" ]; then echo "  último respaldo: $(ls -t "$d" 2>/dev/null | head -n1 | sed 's/[^0-9-]//g' || echo ninguno) · copias: $(ls "$d" | wc -l)"; else echo "  ✖ no existe la carpeta de respaldos"; fi
           if grep -qE '^CRON_SECRET=.{24,}' .env; then
             s=$(grep -E '^CRON_SECRET=' .env | tail -n1 | cut -d= -f2- | tr -d '"')
