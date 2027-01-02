@@ -13,6 +13,9 @@ import { parseMinCop, parsePrizes } from "@/domain/ranking";
 export type LegalContext = { epayco?: boolean };
 export type LegalDoc = { title: string; description: string; body: (s: StoreSettings, ctx?: LegalContext) => ReactNode };
 
+/** ¿Se publica este documento? Las bases del Top 3 solo mientras el Top 3 está activo (Panel → Ranking y premios). */
+export const legalVisible = (slug: string, s: Pick<StoreSettings, "rankingMode">) => slug !== "top-del-mes" || s.rankingMode !== "off";
+
 /** Fecha de vigencia de estos textos (Decreto 1377 de 2013, art. 13). Actualízala al cambiar cualquier documento. */
 export const LEGAL_UPDATED = "2026-11-11";
 

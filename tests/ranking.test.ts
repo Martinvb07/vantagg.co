@@ -259,3 +259,28 @@ describe.skipIf(!cfg.enabled)("Ranking y premios (base de pruebas)", () => {
     expect(JSON.stringify(fakes.notify.notifyStaffSystemAlert.mock.calls[0])).toContain("marzo");
   });
 });
+
+describe("Top 3 apagado (Panel → Ranking y premios)", () => {
+  it("las bases solo se publican mientras el Top 3 está activo; los demás documentos siempre", async () => {
+    const { legalVisible } = await import("@/content/legal");
+    expect(legalVisible("top-del-mes", { rankingMode: "on" })).toBe(true);
+    expect(legalVisible("top-del-mes", { rankingMode: "off" })).toBe(false);
+    expect(legalVisible("terminos", { rankingMode: "off" })).toBe(true);
+    expect(legalVisible("reembolsos", { rankingMode: "off" })).toBe(true);
+  });
+
+  it.skipIf(!cfg.enabled)("apagado: no se muestra en el inicio, ni el puesto del cliente, ni avisa al equipo al cerrar el mes", async () => {
+    const { getSettings } = await import("@/server/settings");
+    const off = { orderPrefix: "VT", topupRegions: "latam", rankingMode: "off", rankingMinCop: "120000", rankingPrizes: "2180,1060,520" };
+    vi.mocked(getSettings).mockImplementation(async () => off as never);
+    try {
+      const calls = fakes.notify.notifyStaffSystemAlert.mock.calls.length;
+      expect(await getPublicRanking(new Date(Date.UTC(2027, 2, 20)))).toBeNull();
+      expect(await rankingStanding("cualquiera@example.com", { optIn: true, now: new Date(Date.UTC(2027, 2, 20)) })).toBeNull();
+      expect(await notifyRankingClosed(new Date(Date.UTC(2027, 5, 2, 12)))).toBe(false);
+      expect(fakes.notify.notifyStaffSystemAlert.mock.calls.length).toBe(calls);
+    } finally {
+      vi.mocked(getSettings).mockImplementation(async () => ({ orderPrefix: "VT", topupRegions: "latam", rankingMode: "on", rankingMinCop: "120000", rankingPrizes: "2180,1060,520" }) as never);
+    }
+  });
+});

@@ -1,0 +1,109 @@
+name: Top 3 del mes (encender o apagar)
+
+# Manual. Enciende o apaga el Top 3 del mes (el ranking que regala diamantes), igual que el interruptor de
+# Panel → Ranking y premios. Apagado: no se muestra en el inicio, ni en la cuenta o el pedido del cliente, las bases
+# dejan de publicarse y no llega el aviso de premios al cerrar el mes. No borra nada ni entrega premios.
+# Con «estado» solo lee. El repositorio es público: solo conteos, puestos y estados (sin correos, IDs ni montos).
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: "Qué hacer"
+        required: true
+        default: estado
+        type: choice
+        options: [estado, apagar, encender]
+
+jobs:
+  top3:
+    name: Top 3 del mes
+    runs-on: ubuntu-latest
+    environment:
+      name: produccion
+    steps:
+      - name: Preparar clave SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          for intento in 1 2 3 4 5; do
+            ssh-keyscan -T 10 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null && exit 0
+            sleep 5
+          done
+          echo "ssh-keyscan falló tras 5 intentos"; exit 1
+
+      - name: Aplicar y revisar
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PATH: ${{ secrets.VPS_PATH }}
+          ACCION: ${{ inputs.accion }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST" \
+            "VPS_PATH='$VPS_PATH' ACCION='$ACCION' bash -s" <<'ENDSSH' | sed -E \
+              -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<correo>/g' \
+              -e 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/<ip>/g' \
+              -e 's/[A-Za-z0-9_-]{24,}/<token>/g' \
+              -e 's#/gestion-[A-Za-z0-9]+#/<ADMIN_PATH>#g'
+          set -e
+          export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+          cd "$VPS_PATH"
+          node --env-file=.env -e '
+            const {PrismaClient}=require("@prisma/client");const db=new PrismaClient();
+            const accion=process.env.ACCION;
+            const MES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+            // Mes calendario en hora de Colombia (UTC-5): empieza a las 05:00 UTC del día 1.
+            const periodo=(y,m)=>({key:`${y}-${String(m+1).padStart(2,"0")}`,nombre:`${MES[m]} ${y}`,start:new Date(Date.UTC(y,m,1,5)),end:new Date(Date.UTC(y,m+1,1,5))});
+            (async()=>{
+              const get=async()=>((await db.setting.findUnique({where:{key:"rankingMode"}}))?.value)||"on";
+              const antes=await get();
+              console.log("== Top 3 del mes");
+              console.log("  antes: "+(antes==="off"?"APAGADO":"ENCENDIDO"));
+              if(accion==="apagar"||accion==="encender"){
+                const v=accion==="apagar"?"off":"on";
+                if(v===antes) console.log("  ya estaba "+(v==="off"?"apagado":"encendido")+": sin cambios");
+                else {
+                  await db.setting.upsert({where:{key:"rankingMode"},create:{key:"rankingMode",value:v},update:{value:v}});
+                  await db.auditLog.create({data:{actorId:null,action:"ranking.settings",entity:"Setting",data:{rankingMode:v,via:"GitHub Actions: top3-del-mes"}}});
+                  console.log("  ✔ "+(v==="off"?"apagado":"encendido")+" (queda en el registro de auditoría)");
+                }
+              }
+              console.log("  ahora: "+((await get())==="off"?"APAGADO":"ENCENDIDO"));
+              const set=Object.fromEntries((await db.setting.findMany({where:{key:{in:["rankingMinCop","rankingPrizes","rankingClosedNotified"]}}})).map(r=>[r.key,r.value]));
+              const min=Number(set.rankingMinCop||120000);
+              // Ganadores por mes (misma regla que la tienda): compras reales entregadas, con permiso de ofertas y gasto mínimo.
+              const ganadores=async(p)=>{
+                const os=await db.order.findMany({where:{status:"DELIVERED",isTest:false,paymentProvider:{not:"premio"},total:{gt:0},paidAt:{gte:p.start,lt:p.end}},select:{customerEmail:true,total:true}});
+                const canon=(e)=>{e=e.trim().toLowerCase();const at=e.lastIndexOf("@");if(at<1)return e;let u=e.slice(0,at).split("+")[0],d=e.slice(at+1);if(d==="googlemail.com")d="gmail.com";if(d==="gmail.com")u=u.replace(/\./g,"");return u+"@"+d};
+                const by=new Map();for(const o of os){const k=canon(o.customerEmail);by.set(k,(by.get(k)||0)+o.total)}
+                const em=[...new Set([...os.map(o=>o.customerEmail.toLowerCase()),...by.keys()])];
+                const ok=new Set([...(await db.user.findMany({where:{email:{in:em},marketingOptIn:true},select:{email:true}})),...(await db.emailContact.findMany({where:{email:{in:em},optIn:true},select:{email:true}}))].map(x=>canon(x.email)));
+                return {compradores:by.size,ganadores:Math.min(3,[...by.entries()].filter(([k,t])=>ok.has(k)&&t>=min).length)};
+              };
+              const now=new Date(),loc=new Date(now.getTime()-5*3600e3);
+              let y=2026,m=10;const lista=[];
+              while(Date.UTC(y,m,1)<=Date.UTC(loc.getUTCFullYear(),loc.getUTCMonth(),1)){lista.push(periodo(y,m));m++;if(m>11){m=0;y++}}
+              console.log("== premios por mes (solo puestos y estados)");
+              for(const p of lista){
+                const g=await ganadores(p);
+                const cerrado=now>=p.end;
+                const ps=await db.order.findMany({where:{idempotencyKey:{in:[1,2,3].map(n=>`premio-${p.key}-${n}`)}},select:{idempotencyKey:true,status:true}});
+                const est=ps.map(o=>"#"+o.idempotencyKey.split("-").pop()+" "+o.status).sort().join(", ")||"ninguno";
+                const faltan=cerrado?Math.max(0,g.ganadores-ps.length):0;
+                console.log("  "+p.nombre+(cerrado?" (cerrado)":" (en curso)")+": ganadores "+g.ganadores+"/3 · premios creados: "+est+(cerrado?" · sin entregar: "+faltan:""));
+              }
+              console.log("  aviso de cierre enviado por última vez: "+(set.rankingClosedNotified||"nunca"));
+              await db.$disconnect();
+            })().catch(e=>{console.log("  ✖ "+e.message);process.exit(1)})'
+          echo "== la tienda"
+          for p in / /legal/top-del-mes; do
+            c=$(curl -s -o /tmp/t3.html -w '%{http_code}' --max-time 20 -H "Host: vantagg.co" -H "X-Forwarded-Proto: https" "http://127.0.0.1:3020$p" || true)
+            if [ "$p" = "/" ]; then echo "  inicio → $c · sección Top 3: $(grep -c 'id="top-del-mes"' /tmp/t3.html || true)"; else echo "  /legal/top-del-mes → $c"; fi
+          done
+          rm -f /tmp/t3.html
+          ENDSSH

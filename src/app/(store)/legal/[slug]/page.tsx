@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Container } from "@/components/ui/primitives";
-import { LEGAL, LEGAL_UPDATED } from "@/content/legal";
+import { LEGAL, LEGAL_UPDATED, legalVisible } from "@/content/legal";
 import { cn } from "@/lib/utils";
 import { getSettings } from "@/server/settings";
 import { publicPaymentOptions } from "@/server/integrations/payments";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const doc = LEGAL[slug];
-  return doc ? { title: doc.title, description: doc.description, alternates: { canonical: `/legal/${slug}` } } : {};
+  return doc && legalVisible(slug, await getSettings()) ? { title: doc.title, description: doc.description, alternates: { canonical: `/legal/${slug}` } } : {};
 }
 
 export default async function LegalPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -20,12 +20,13 @@ export default async function LegalPage({ params }: { params: Promise<{ slug: st
   const doc = LEGAL[slug];
   if (!doc) notFound();
   const settings = await getSettings();
+  if (!legalVisible(slug, settings)) notFound();
   return (
     <Container className="grid gap-10 py-10 sm:py-14 lg:grid-cols-[220px_1fr]">
       <nav aria-label="Documentos legales" className="lg:sticky lg:top-24 lg:self-start">
         <p className="eyebrow mb-3">Legal</p>
         <ul className="flex flex-wrap gap-1 lg:flex-col">
-          {Object.entries(LEGAL).map(([s, d]) => (
+          {Object.entries(LEGAL).filter(([s]) => legalVisible(s, settings)).map(([s, d]) => (
             <li key={s}>
               <Link
                 href={`/legal/${s}`}
